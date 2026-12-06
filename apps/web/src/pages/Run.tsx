@@ -1,0 +1,250 @@
+import { useEffect, useMemo, useState } from 'react';
+import { sb, run } from '../lib/supabase';
+import { useLoad, useAction } from '../lib/hooks';
+import { useOrg, outletName } from '../lib/org';
+import { fmtDateTime, fmtMoney, fmtNum, toNum } from '../lib/format';
+import { downloadCsv, fmtMonth, PF_ESI_NOTE } from '../lib/payroll';
+import type { Employee, Payslip, PayslipInput, PayslipLine, PayrollRun, Rule, WorkedDay } from '../lib/types';
+import { Link, navigate } from '../lib/router';
+import { Button, ErrorNote, Field, Loading, Modal, Notice, PageHeader, Stat, StatusBadge, useToast } from '../components/ui';
+
+type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'outlet_id' | 'bank_account' | 'ifsc'> };
+type InputDef = { code: string; name: string };
+
+export default function RunPage({ id }: { id: string }) {
+  const { outlets } = useOrg();
+  const toast = useToast();
+  const { busy, error: actError, act } = useAction();
+  const [editing, setEditing] = useState<Slip | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const { data, error, loading, reload } = useLoad(async () => {
+    const runRow = await run<PayrollRun>(sb.from('payroll_runs').select('*').eq('id', id).single());
+    const slips = await run<Slip[]>(sb.from('payslips')
+      .select('*, employees(full_name, employee_no, designation, outlet_id, bank_account, ifsc)').eq('run_id', id));
+    slips.sort((a, b) => a.employees.employee_no.localeCompare(b.employees.employee_no));
+    const ids = slips.map(s => s.id);
+    const versionIds = Array.from(new Set(slips.map(s => s.version_id)));
+    const [worked, inputs, rules, lines] = await Promise.all([
+      ids.length ? run<WorkedDay[]>(sb.from('payslip_worked_days').select('*').in('payslip_id', ids)) : Promise.resolve([]),
+      ids.length ? run<PayslipInput[]>(sb.from('payslip_inputs').select('*').in('payslip_id', ids)) : Promise.resolve([]),
+      versionIds.length ? run<Rule[]>(sb.from('salary_rules').select('*').in('version_id', versionIds).order('sequence')) : Promise.resolve([]),
+      ids.length ? run<PayslipLine[]>(sb.from('payslip_lines').select('*').in('payslip_id', ids)) : Promise.resolve([]),
+    ]);
+    return { run: runRow, slips, worked, inputs, rules, lines };
+  }, [id]);
+
+  // Amounts typed in each month, per salary structure version.
+  const inputDefs = useMemo(() => {
+    const m = new Map<string, InputDef[]>();
+    for (const r of data?.rules ?? []) {
+      if (r.amount_type !== 'input' || !r.input_code) continue;
+      const list = m.get(r.version_id) ?? [];
+      if (!list.some(d => d.code === r.input_code)) list.push({ code: r.input_code, name: r.name });
+      m.set(r.version_id, list);
+    }
+    return m;
+  }, [data?.rules]);
+
+  if (loading && !data) return <Loading />;
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return null;
+
+  const r = data.run;
+  const wd = (slip: string, code: string) => data.worked.find(w => w.payslip_id === slip && w.code === code);
+  const total = (k: 'gross' | 'total_deductions' | 'net_pay') => data.slips.reduce((s, p) => s + toNum(p[k]), 0);
+  const canEdit = r.status === 'draft' || r.status === 'calculated';
+
+  const rpc = (fn: string, msg: string) => act(async () => {
+    await run(sb.rpc(fn, { p_run_id: id }));
+    await reload();
+    toast(msg);
+  });
+  const refresh = () => act(async () => {
+    const n = await run<number>(sb.rpc('refresh_payroll_run', { p_run_id: id }));
+    await reload();
+    toast(n ? `${n} employee${n === 1 ? '' : 's'} added` : 'Everyone is already on this payroll');
+  });
+  const remove = () => act(async () => {
+    await run(sb.rpc('delete_payroll_run', { p_run_id: id }));
+    navigate('/payroll');
+  });
+
+  const exportRegister = () => {
+    const codes = Array.from(new Set(data.lines.map(l => l.rule_code)));
+    const order = new Map(data.lines.map(l => [l.rule_code, l.sequence]));
+    codes.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    const names = new Map(data.lines.map(l => [l.rule_code, l.name]));
+    downloadCsv(`salary-register-${r.period_month.slice(0, 7)}.csv`, [
+      ['Employee no', 'Name', 'Designation', 'Outlet', 'Days in month', 'Paid days', 'LOP days', 'OT hours', ...codes.map(c => names.get(c) ?? c)],
+      ...data.slips.map(s => [
+        s.employees.employee_no, s.employees.full_name, s.employees.designation, outletName(outlets, s.employees.outlet_id),
+        s.month_days, s.paid_days, wd(s.id, 'LOP')?.days ?? 0, wd(s.id, 'OT_HOURS')?.hours ?? 0,
+        ...codes.map(c => data.lines.find(l => l.payslip_id === s.id && l.rule_code === c)?.amount ?? 0),
+      ]),
+    ]);
+  };
+  const exportBank = () => downloadCsv(`bank-transfer-${r.period_month.slice(0, 7)}.csv`, [
+    ['Employee no', 'Name', 'Account number', 'IFSC', 'Amount', 'Narration'],
+    ...data.slips.filter(s => toNum(s.net_pay) > 0).map(s => [
+      s.employees.employee_no, s.employees.full_name, s.employees.bank_account, s.employees.ifsc,
+      toNum(s.net_pay).toFixed(2), `Salary ${fmtMonth(r.period_month)}`,
+    ]),
+  ]);
+
+  return (
+    <>
+      <PageHeader back={{ to: '/payroll', label: 'Payroll runs' }}
+        title={<span className="flex flex-wrap items-center gap-2">{fmtMonth(r.period_month)} <StatusBadge status={r.status} /></span>}
+        subtitle={`${r.run_no} · ${outletName(outlets, r.outlet_id)}`}
+        actions={<>
+          {canEdit && <Button variant="secondary" busy={busy} onClick={refresh}>Add new employees</Button>}
+          {canEdit && <Button variant={r.status === 'draft' ? 'primary' : 'secondary'} busy={busy} onClick={() => rpc('calculate_payroll_run', 'Payroll calculated')}>
+            {r.status === 'draft' ? 'Calculate' : 'Recalculate'}
+          </Button>}
+          {r.status === 'calculated' && <Button busy={busy} onClick={() => rpc('approve_payroll_run', 'Payroll approved')}>Approve</Button>}
+          {r.status === 'approved' && <Button variant="secondary" busy={busy} onClick={() => rpc('reopen_payroll_run', 'Payroll reopened')}>Reopen</Button>}
+          {r.status === 'approved' && <Button busy={busy} onClick={() => rpc('lock_payroll_run', 'Payroll locked')}>Lock</Button>}
+        </>} />
+      <ErrorNote error={actError} />
+
+      {r.status === 'draft' && <Notice tone="warn">Attendance or amounts have changed. Calculate again before approving.</Notice>}
+      {r.status === 'approved' && <Notice tone="ok">Approved {fmtDateTime(r.approved_at)}. Lock it once salaries are paid; reopen it to make changes.</Notice>}
+      {r.status === 'locked' && <Notice>Locked {fmtDateTime(r.locked_at)}. A locked payroll can’t change: correct mistakes in next month’s payroll as arrears.</Notice>}
+
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Staff" value={data.slips.length} />
+        <Stat label="Gross pay" value={fmtMoney(total('gross'))} />
+        <Stat label="Deductions" value={fmtMoney(total('total_deductions'))} />
+        <Stat label="Net pay" value={fmtMoney(total('net_pay'))} tone="ok" />
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted">{PF_ESI_NOTE}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={exportRegister}>Salary register (CSV)</Button>
+          <Button size="sm" variant="secondary" onClick={exportBank} disabled={r.status === 'draft'}>Bank transfer file (CSV)</Button>
+        </div>
+      </div>
+
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Employee</th><th>Outlet</th><th className="num">Paid days</th><th className="num">LOP</th><th className="num">OT hours</th>
+              <th className="num">Gross</th><th className="num">Deductions</th><th className="num">Net pay</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.slips.map(s => (
+              <tr key={s.id}>
+                <td>
+                  <Link to={`/payslips/${s.id}`} className="font-medium text-teal-ink hover:underline">{s.employees.full_name}</Link>
+                  <div className="text-xs text-muted">{s.employees.employee_no} · {s.employees.designation ?? '—'}</div>
+                </td>
+                <td>{outletName(outlets, s.employees.outlet_id)}</td>
+                <td className="num">{fmtNum(s.paid_days)} / {s.month_days}</td>
+                <td className="num">{fmtNum(wd(s.id, 'LOP')?.days ?? 0)}</td>
+                <td className="num">{fmtNum(wd(s.id, 'OT_HOURS')?.hours ?? 0)}</td>
+                <td className="num">{fmtMoney(s.gross)}</td>
+                <td className="num">{fmtMoney(s.total_deductions)}</td>
+                <td className="num font-medium">{fmtMoney(s.net_pay)}</td>
+                <td className="text-right whitespace-nowrap">
+                  {canEdit && <Button size="sm" variant="ghost" onClick={() => setEditing(s)}>Edit</Button>}
+                  <Button size="sm" variant="ghost" onClick={() => navigate(`/payslips/${s.id}`)}>Payslip</Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="font-semibold">
+              <td colSpan={5} className="border-t border-line px-3 py-2">Total</td>
+              <td className="num border-t border-line px-3 py-2">{fmtMoney(total('gross'))}</td>
+              <td className="num border-t border-line px-3 py-2">{fmtMoney(total('total_deductions'))}</td>
+              <td className="num border-t border-line px-3 py-2">{fmtMoney(total('net_pay'))}</td>
+              <td className="border-t border-line" />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      {canEdit && (
+        <div className="mt-6">
+          <Button variant="danger" size="sm" onClick={() => setConfirmDelete(true)}>Delete this payroll</Button>
+        </div>
+      )}
+
+      <EditSlipModal slip={editing} onClose={() => setEditing(null)}
+        worked={data.worked} inputs={data.inputs} defs={editing ? inputDefs.get(editing.version_id) ?? [] : []}
+        onSaved={async () => { setEditing(null); await reload(); toast('Saved. Calculate again to update the amounts.'); }} />
+
+      <Modal open={confirmDelete} title="Delete this payroll?" onClose={() => setConfirmDelete(false)}
+        footer={<><Button variant="secondary" onClick={() => setConfirmDelete(false)}>Back</Button><Button variant="danger" busy={busy} onClick={remove}>Delete payroll</Button></>}>
+        <p className="text-sm">All {data.slips.length} payslips for {fmtMonth(r.period_month)}, with the attendance and amounts entered, will be deleted.</p>
+      </Modal>
+    </>
+  );
+}
+
+function EditSlipModal({ slip, onClose, worked, inputs, defs, onSaved }: {
+  slip: Slip | null; onClose: () => void; worked: WorkedDay[]; inputs: PayslipInput[]; defs: InputDef[]; onSaved: () => Promise<void>;
+}) {
+  const [lop, setLop] = useState('0');
+  const [ot, setOt] = useState('0');
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const { busy, error, act } = useAction();
+
+  useEffect(() => {
+    if (!slip) return;
+    setLop(String(worked.find(w => w.payslip_id === slip.id && w.code === 'LOP')?.days ?? 0));
+    setOt(String(worked.find(w => w.payslip_id === slip.id && w.code === 'OT_HOURS')?.hours ?? 0));
+    const v: Record<string, string> = {};
+    for (const d of defs) v[d.code] = String(inputs.find(i => i.payslip_id === slip.id && i.code === d.code)?.amount ?? '');
+    setVals(v);
+  }, [slip, worked, inputs, defs]);
+
+  if (!slip) return null;
+
+  const save = () => act(async () => {
+    const lopN = Number(lop || 0);
+    const otN = Number(ot || 0);
+    if (!(lopN >= 0 && lopN <= slip.month_days)) throw new Error(`Unpaid days must be between 0 and ${slip.month_days}`);
+    if (!(otN >= 0)) throw new Error('Overtime hours can’t be negative');
+    const amounts: Record<string, number> = {};
+    for (const d of defs) {
+      const raw = (vals[d.code] ?? '').trim();
+      const n = raw === '' ? 0 : Number(raw);
+      if (!Number.isFinite(n)) throw new Error(`${d.name}: enter an amount`);
+      amounts[d.code] = n;
+    }
+    await run(sb.rpc('save_payslip_entries', { p_payslip_id: slip.id, p_lop_days: lopN, p_ot_hours: otN, p_inputs: amounts }));
+    await onSaved();
+  });
+
+  return (
+    <Modal open title={`${slip.employees.full_name}: ${fmtMonth(slip.period_month)}`} onClose={onClose}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Save</Button></>}>
+      <ErrorNote error={error} />
+      <h3 className="mb-2 text-xs font-semibold text-muted">Attendance</h3>
+      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+        <Field label="Unpaid days (LOP)" hint={`Out of ${slip.month_days} days in the month`}>
+          <input className="input" type="number" min={0} max={slip.month_days} step="0.5" value={lop} onChange={e => setLop(e.target.value)} />
+        </Field>
+        <Field label="Overtime hours">
+          <input className="input" type="number" min={0} step="0.5" value={ot} onChange={e => setOt(e.target.value)} />
+        </Field>
+      </div>
+      {defs.length > 0 && <>
+        <h3 className="mb-2 text-xs font-semibold text-muted">Amounts for the month (₹)</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {defs.map(d => (
+            <Field key={d.code} label={d.name}>
+              <input className="input" type="number" step="0.01" inputMode="decimal" value={vals[d.code] ?? ''} placeholder="0"
+                onChange={e => setVals(v => ({ ...v, [d.code]: e.target.value }))} />
+            </Field>
+          ))}
+        </div>
+      </>}
+    </Modal>
+  );
+}

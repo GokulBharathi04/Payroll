@@ -1,0 +1,145 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { sb, run } from './lib/supabase';
+import { useRoute, Link } from './lib/router';
+import { OrgProvider, type OrgContextValue } from './lib/org';
+import type { Membership, Outlet } from './lib/types';
+import { Loading, ToastProvider, cx } from './components/ui';
+import { stateName } from './lib/payroll';
+import AuthPage from './pages/Auth';
+import Onboarding from './pages/Onboarding';
+import Overview from './pages/Overview';
+import Employees from './pages/Employees';
+import EmployeePage from './pages/Employee';
+import Structures from './pages/Structures';
+import StructurePage from './pages/Structure';
+import Runs from './pages/Runs';
+import RunPage from './pages/Run';
+import PayslipPage from './pages/Payslip';
+import Settings from './pages/Settings';
+
+const ORG_KEY = 'payroll.org';
+const readOrgKey = () => { try { return localStorage.getItem(ORG_KEY); } catch { return null; } };
+const writeOrgKey = (id: string) => { try { localStorage.setItem(ORG_KEY, id); } catch { /* private window */ } };
+
+export default function App() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+
+  useEffect(() => {
+    sb.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  return (
+    <ToastProvider>
+      {session === undefined ? <Loading /> : session ? <SignedIn session={session} /> : <AuthPage />}
+    </ToastProvider>
+  );
+}
+
+function SignedIn({ session }: { session: Session }) {
+  const [memberships, setMemberships] = useState<Membership[] | null>(null);
+  const [outlets, setOutlets] = useState<Outlet[]>([]);
+  const [orgId, setOrgId] = useState<string | null>(readOrgKey());
+
+  const load = useCallback(async () => {
+    const ms = await run<Membership[]>(sb.from('organisation_members')
+      .select('organisation_id, role, organisations(id, name, state_code)')
+      .eq('user_id', session.user.id));
+    setMemberships(ms);
+    const current = ms.find(m => m.organisation_id === orgId) ?? ms[0];
+    if (current) {
+      setOrgId(current.organisation_id);
+      const os = await run<Outlet[]>(sb.from('outlets').select('*').eq('organisation_id', current.organisation_id).order('name'));
+      setOutlets(os);
+    }
+  }, [session.user.id, orgId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  if (memberships === null) return <Loading />;
+  const current = memberships.find(m => m.organisation_id === orgId) ?? memberships[0];
+  if (!current) return <Onboarding onCreated={id => { writeOrgKey(id); setOrgId(id); void load(); }} />;
+
+  const value: OrgContextValue = {
+    userEmail: session.user.email ?? '',
+    org: current.organisations,
+    role: current.role,
+    memberships,
+    outlets,
+    switchOrg: id => { writeOrgKey(id); setOrgId(id); },
+    reloadOrg: load,
+  };
+  return (
+    <OrgProvider value={value}>
+      <Shell value={value} />
+    </OrgProvider>
+  );
+}
+
+const NAV = [
+  { to: '/', label: 'Overview', match: (p: string) => p === '/' },
+  { to: '/payroll', label: 'Payroll runs', match: (p: string) => p.startsWith('/payroll') || p.startsWith('/payslips') },
+  { to: '/employees', label: 'Employees', match: (p: string) => p.startsWith('/employees') },
+  { to: '/structures', label: 'Salary structures', match: (p: string) => p.startsWith('/structures') },
+  { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') },
+];
+
+function Shell({ value }: { value: OrgContextValue }) {
+  const route = useRoute();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [route.path]);
+  const [a, b] = route.segments;
+
+  let page: ReactNode;
+  if (value.role === 'manager') page = <NoAccess />;
+  else if (!a) page = <Overview />;
+  else if (a === 'employees') page = b ? <EmployeePage id={b} /> : <Employees />;
+  else if (a === 'structures') page = b ? <StructurePage id={b} /> : <Structures />;
+  else if (a === 'payroll') page = b ? <RunPage id={b} /> : <Runs />;
+  else if (a === 'payslips' && b) page = <PayslipPage id={b} />;
+  else if (a === 'settings') page = <Settings />;
+  else page = <p className="text-muted">This page doesn’t exist. <Link to="/" className="text-teal-ink underline">Go to the overview</Link>.</p>;
+
+  return (
+    <div className="flex min-h-full flex-col md:flex-row">
+      <aside className="bg-navy text-white md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 print:hidden">
+        <div className="flex items-center justify-between px-4 py-3 md:block md:py-5">
+          <div>
+            <div className="text-base font-semibold">Payroll</div>
+            <div className="text-xs text-white/60">{value.org.name}</div>
+          </div>
+          <button type="button" className="rounded px-2 py-1 text-sm ring-1 ring-white/30 md:hidden" onClick={() => setMenuOpen(o => !o)}>
+            Menu
+          </button>
+        </div>
+        <nav className={cx('flex-col gap-0.5 px-2 pb-3 md:flex', menuOpen ? 'flex' : 'hidden')}>
+          {NAV.map(n => (
+            <Link key={n.to} to={n.to}
+              className={cx('rounded-md px-3 py-2 text-sm', n.match(route.path) ? 'bg-white/15 font-medium' : 'text-white/80 hover:bg-white/10')}>
+              {n.label}
+            </Link>
+          ))}
+          <div className="mt-4 border-t border-white/15 px-3 pt-3 text-xs text-white/60">
+            {value.memberships.length > 1 && (
+              <select className="mb-2 w-full rounded bg-navy-soft px-2 py-1 text-white" value={value.org.id} onChange={e => value.switchOrg(e.target.value)}>
+                {value.memberships.map(m => <option key={m.organisation_id} value={m.organisation_id}>{m.organisations.name}</option>)}
+              </select>
+            )}
+            <div className="truncate">{value.userEmail}</div>
+            <div>{stateName(value.org.state_code)} · {value.role}</div>
+            <button type="button" className="mt-2 text-white/80 underline hover:text-white" onClick={() => sb.auth.signOut()}>Sign out</button>
+          </div>
+        </nav>
+      </aside>
+      <main className="min-w-0 flex-1 px-4 py-5 md:px-8 md:py-7 print:p-0">
+        <div className="mx-auto max-w-6xl">{page}</div>
+      </main>
+    </div>
+  );
+}
+
+function NoAccess() {
+  return <p className="text-muted">Your role doesn’t include payroll. Ask the owner to give you payroll access.</p>;
+}
