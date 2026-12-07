@@ -6,7 +6,7 @@ import { OrgProvider, type OrgContextValue } from './lib/org';
 import type { Membership, Outlet } from './lib/types';
 import { Loading, ToastProvider, cx } from './components/ui';
 import { stateName } from './lib/payroll';
-import AuthPage from './pages/Auth';
+import AuthPage, { SetPasswordPage } from './pages/Auth';
 import Onboarding from './pages/Onboarding';
 import Overview from './pages/Overview';
 import Employees from './pages/Employees';
@@ -17,6 +17,7 @@ import Runs from './pages/Runs';
 import RunPage from './pages/Run';
 import PayslipPage from './pages/Payslip';
 import Settings from './pages/Settings';
+import Uploads from './pages/Uploads';
 
 const ORG_KEY = 'payroll.org';
 const readOrgKey = () => { try { return localStorage.getItem(ORG_KEY); } catch { return null; } };
@@ -24,16 +25,23 @@ const writeOrgKey = (id: string) => { try { localStorage.setItem(ORG_KEY, id); }
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data } = sb.auth.onAuthStateChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+      setSession(s);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
   return (
     <ToastProvider>
-      {session === undefined ? <Loading /> : session ? <SignedIn session={session} /> : <AuthPage />}
+      {session === undefined ? <Loading />
+        : session && recovering ? <SetPasswordPage onDone={() => { setRecovering(false); window.location.hash = '/'; }} />
+        : session ? <SignedIn session={session} />
+        : <AuthPage />}
     </ToastProvider>
   );
 }
@@ -81,6 +89,7 @@ function SignedIn({ session }: { session: Session }) {
 const NAV = [
   { to: '/', label: 'Overview', match: (p: string) => p === '/' },
   { to: '/payroll', label: 'Payroll runs', match: (p: string) => p.startsWith('/payroll') || p.startsWith('/payslips') },
+  { to: '/uploads', label: 'Uploads', match: (p: string) => p.startsWith('/uploads') },
   { to: '/employees', label: 'Employees', match: (p: string) => p.startsWith('/employees') },
   { to: '/structures', label: 'Salary structures', match: (p: string) => p.startsWith('/structures') },
   { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') },
@@ -100,6 +109,7 @@ function Shell({ value }: { value: OrgContextValue }) {
   else if (a === 'payroll') page = b ? <RunPage id={b} /> : <Runs />;
   else if (a === 'payslips' && b) page = <PayslipPage id={b} />;
   else if (a === 'settings') page = <Settings />;
+  else if (a === 'uploads') page = <Uploads />;
   else page = <p className="text-muted">This page doesn’t exist. <Link to="/" className="text-teal-ink underline">Go to the overview</Link>.</p>;
 
   return (

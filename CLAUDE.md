@@ -40,6 +40,15 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   calculated run back to draft. Approved runs must be reopened to change. Locked runs never change: mistakes go
   into next month as arrears. Triggers enforce this.
 
+## Employee files and uploads
+
+- Photo and ID card files are in the private storage bucket `employee-files` at
+  `<organisation_id>/<employee_id>/<kind>-<time>.<ext>` (5 MB, JPG/PNG/WebP, PDF for ID cards). Storage RLS keys
+  on the first folder via `private.payroll_organisation_ids()`; the app shows them through signed URLs.
+- The Uploads page (`#/uploads`) takes CSV files for one payroll run: attendance (`employee_no, lop_days, ot_hours`)
+  through `import_attendance`, advance recovery (`employee_no, amount, note` → input code `ADVANCE`) through
+  `import_advances`. Each import saves every row or none; employees not in the file are left unchanged.
+
 ## Database rules (do not break these)
 
 - Every schema change is a NEW file in `supabase/migrations/` named `<UTC timestamp>_<snake_name>.sql`.
