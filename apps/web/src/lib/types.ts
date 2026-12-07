@@ -23,7 +23,12 @@ export type Employee = {
   bank_account: string | null;
   ifsc: string | null;
   is_active: boolean;
+  photo_path: string | null;
+  id_card_type: IdCardType | null;
+  id_card_path: string | null;
 };
+
+export type IdCardType = 'aadhaar' | 'voter_id' | 'driving_licence' | 'passport' | 'pan' | 'other';
 
 export type Structure = { id: string; organisation_id: string; name: string; description: string | null; is_active: boolean };
 export type VersionStatus = 'draft' | 'active' | 'retired';

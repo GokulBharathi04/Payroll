@@ -99,6 +99,8 @@ export default function RunPage({ id }: { id: string }) {
         subtitle={`${r.run_no} · ${outletName(outlets, r.outlet_id)}`}
         actions={<>
           {canEdit && <Button variant="secondary" busy={busy} onClick={refresh}>Add new employees</Button>}
+          {canEdit && <Button variant="secondary" onClick={() => navigate(`/uploads?run=${id}`)}>Upload attendance</Button>}
+          {canEdit && <Button variant="secondary" onClick={() => navigate(`/uploads?run=${id}&type=advances`)}>Upload advances</Button>}
           {canEdit && <Button variant={r.status === 'draft' ? 'primary' : 'secondary'} busy={busy} onClick={() => rpc('calculate_payroll_run', 'Payroll calculated')}>
             {r.status === 'draft' ? 'Calculate' : 'Recalculate'}
           </Button>}

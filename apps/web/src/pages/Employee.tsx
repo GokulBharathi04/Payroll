@@ -8,6 +8,7 @@ import type { Contract, Employee, Payslip, PayrollRun, Rule, Structure, Structur
 import { navigate } from '../lib/router';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, StatusBadge, useToast } from '../components/ui';
 import { EmployeeForm } from './EmployeeForm';
+import { idCardLabel, useFileUrl } from '../lib/files';
 
 type Slip = Pick<Payslip, 'id' | 'period_month' | 'paid_days' | 'month_days' | 'gross' | 'net_pay'> & { payroll_runs: Pick<PayrollRun, 'status'> };
 type StructureWithRules = Structure & { structure_versions: (StructureVersion & { salary_rules: Rule[] })[] };
@@ -48,7 +49,7 @@ export default function EmployeePage({ id }: { id: string }) {
   return (
     <>
       <PageHeader back={{ to: '/employees', label: 'Employees' }}
-        title={<span className="flex items-center gap-2">{emp.full_name} {emp.is_active ? <Badge tone="green">Active</Badge> : <Badge>Left</Badge>}</span>}
+        title={<span className="flex items-center gap-3"><Avatar path={emp.photo_path} name={emp.full_name} />{emp.full_name} {emp.is_active ? <Badge tone="green">Active</Badge> : <Badge>Left</Badge>}</span>}
         subtitle={`${emp.employee_no} · ${emp.designation ?? 'No designation'} · ${outletName(outlets, emp.outlet_id)}`}
         actions={<><Button variant="secondary" onClick={() => setEditing(true)}>Edit details</Button><Button onClick={() => setContractOpen(true)}>{current ? 'Change pay' : 'Set pay'}</Button></>} />
 
@@ -98,6 +99,7 @@ export default function EmployeePage({ id }: { id: string }) {
             <Item label="IFSC" value={emp.ifsc} />
             <Item label="UAN (PF)" value={emp.uan} />
             <Item label="ESI number" value={emp.esi_no} />
+            <div><dt className="text-xs text-muted">ID card</dt><dd className="font-medium"><IdCardLink emp={emp} /></dd></div>
           </dl>
         </Section>
       </div>
@@ -207,4 +209,20 @@ function ContractModal({ open, onClose, employee, current, structures, onSaved }
       )}
     </Modal>
   );
+}
+
+function Avatar({ path, name }: { path: string | null; name: string }) {
+  const url = useFileUrl(path);
+  if (!path) {
+    return <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-base font-semibold text-muted">{name.trim().charAt(0).toUpperCase()}</span>;
+  }
+  return url ? <a href={url} target="_blank" rel="noreferrer" title="Open photo"><img src={url} alt={name} className="h-12 w-12 rounded-full object-cover ring-1 ring-line" /></a>
+    : <span className="h-12 w-12 rounded-full bg-slate-100" />;
+}
+
+function IdCardLink({ emp }: { emp: Employee }) {
+  const url = useFileUrl(emp.id_card_path);
+  const label = idCardLabel(emp.id_card_type);
+  if (!emp.id_card_path) return <span className="text-muted">{emp.id_card_type ? `${label}, not uploaded` : '—'}</span>;
+  return url ? <a href={url} target="_blank" rel="noreferrer" className="text-teal-ink underline">View {label}</a> : <span>{label}</span>;
 }
