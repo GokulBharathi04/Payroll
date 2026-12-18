@@ -1,6 +1,6 @@
 -- Payroll model: calculation, locking, rule versioning and isolation between organisations.
 begin;
-select plan(14);
+select plan(16);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'owner1@example.com', 'authenticated', 'authenticated'),
@@ -24,7 +24,13 @@ select is(
 select is(
   (select p.net_pay from public.payslips p join public.employees e on e.id = p.employee_id
    join public.payroll_runs r on r.id = p.run_id where e.full_name = 'Rajesh Kumar' and r.status = 'locked'),
-  30815.00::numeric, 'net pay = gross − professional tax (200) − meals (600)');
+  30815.00::numeric, 'net pay = gross − professional tax (200) − parcel bills (600)');
+
+select is(
+  (select count(*)::int from public.salary_rules r join public.structure_versions v on v.id = r.version_id
+   where v.status = 'active' and r.code = 'PARCEL' and r.name = 'Parcel bill deductions' and r.input_code = 'PARCEL'),
+  1, 'sample structure deducts parcel bills');
+select is((select count(*)::int from public.payslip_inputs where code = 'MEALS'), 0, 'no staff meal inputs left');
 
 -- Mid-month joiner: days before joining are unpaid
 select is(

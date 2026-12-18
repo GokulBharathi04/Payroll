@@ -30,7 +30,7 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 ## How a payroll works
 
 1. **Salary structures** list the rules in order: earnings (Basic, DA, HRA, overtime, incentive, tips),
-   gross pay, deductions (Professional tax, advance recovery, staff meals) and net pay.
+   gross pay, deductions (Professional tax, advance recovery, parcel bill deductions) and net pay.
 2. **Employees** have a contract: a structure, monthly or daily pay, and amounts for the contract rules.
 3. A **payroll run** for a month creates a payslip for everyone with a contract. Enter unpaid days, overtime
    hours and the month's amounts, calculate, approve, then lock once salaries are paid.
