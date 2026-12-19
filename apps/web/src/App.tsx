@@ -3,7 +3,8 @@ import type { Session } from '@supabase/supabase-js';
 import { sb, run } from './lib/supabase';
 import { useRoute, Link } from './lib/router';
 import { OrgProvider, type OrgContextValue } from './lib/org';
-import type { Membership, Outlet } from './lib/types';
+import type { EmployeeLink, MemberRow, Outlet } from './lib/types';
+import { ROLE_LABELS, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
 import { Loading, ToastProvider, cx } from './components/ui';
 import { stateName } from './lib/payroll';
 import AuthPage, { SetPasswordPage } from './pages/Auth';
@@ -18,6 +19,7 @@ import RunPage from './pages/Run';
 import PayslipPage from './pages/Payslip';
 import Settings from './pages/Settings';
 import Uploads from './pages/Uploads';
+import Home from './pages/Home';
 
 const ORG_KEY = 'payroll.org';
 const readOrgKey = () => { try { return localStorage.getItem(ORG_KEY); } catch { return null; } };
@@ -47,34 +49,42 @@ export default function App() {
 }
 
 function SignedIn({ session }: { session: Session }) {
-  const [memberships, setMemberships] = useState<Membership[] | null>(null);
+  const [access, setAccess] = useState<OrgAccess[] | null>(null);
   const [outlets, setOutlets] = useState<Outlet[]>([]);
   const [orgId, setOrgId] = useState<string | null>(readOrgKey());
 
   const load = useCallback(async () => {
-    const ms = await run<Membership[]>(sb.from('organisation_members')
-      .select('organisation_id, role, organisations(id, name, state_code)')
-      .eq('user_id', session.user.id));
-    setMemberships(ms);
-    const current = ms.find(m => m.organisation_id === orgId) ?? ms[0];
+    const orgFields = 'organisations(id, name, state_code, login_code)';
+    const [members, links] = await Promise.all([
+      run<MemberRow[]>(sb.from('organisation_members')
+        .select(`organisation_id, role, ${orgFields}`)
+        .eq('user_id', session.user.id)),
+      run<EmployeeLink[]>(sb.from('employees')
+        .select(`id, organisation_id, employee_no, full_name, outlet_id, ${orgFields}`)
+        .eq('user_id', session.user.id)),
+    ]);
+    const list = groupAccess(members, links);
+    setAccess(list);
+    const current = list.find(a => a.org.id === orgId) ?? list[0];
     if (current) {
-      setOrgId(current.organisation_id);
-      const os = await run<Outlet[]>(sb.from('outlets').select('*').eq('organisation_id', current.organisation_id).order('name'));
+      setOrgId(current.org.id);
+      const os = await run<Outlet[]>(sb.from('outlets').select('*').eq('organisation_id', current.org.id).order('name'));
       setOutlets(os);
     }
   }, [session.user.id, orgId]);
 
   useEffect(() => { void load(); }, [load]);
 
-  if (memberships === null) return <Loading />;
-  const current = memberships.find(m => m.organisation_id === orgId) ?? memberships[0];
+  if (access === null) return <Loading />;
+  const current = access.find(a => a.org.id === orgId) ?? access[0];
   if (!current) return <Onboarding onCreated={id => { writeOrgKey(id); setOrgId(id); void load(); }} />;
 
   const value: OrgContextValue = {
     userEmail: session.user.email ?? '',
-    org: current.organisations,
-    role: current.role,
-    memberships,
+    org: current.org,
+    roles: current.roles,
+    employee: current.employee,
+    access,
     outlets,
     switchOrg: id => { writeOrgKey(id); setOrgId(id); },
     reloadOrg: load,
@@ -95,14 +105,17 @@ const NAV = [
   { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') },
 ];
 
+const HOME_NAV = [{ to: '/', label: 'Home', match: () => true }];
+
 function Shell({ value }: { value: OrgContextValue }) {
   const route = useRoute();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [route.path]);
   const [a, b] = route.segments;
+  const nav = canRunPayroll(value.roles) ? NAV : HOME_NAV;
 
   let page: ReactNode;
-  if (value.role === 'manager') page = <NoAccess />;
+  if (!canRunPayroll(value.roles)) page = <Home />;
   else if (!a) page = <Overview />;
   else if (a === 'employees') page = b ? <EmployeePage id={b} /> : <Employees />;
   else if (a === 'structures') page = b ? <StructurePage id={b} /> : <Structures />;
@@ -125,20 +138,20 @@ function Shell({ value }: { value: OrgContextValue }) {
           </button>
         </div>
         <nav className={cx('flex-col gap-0.5 px-2 pb-3 md:flex', menuOpen ? 'flex' : 'hidden')}>
-          {NAV.map(n => (
+          {nav.map(n => (
             <Link key={n.to} to={n.to}
               className={cx('rounded-md px-3 py-2 text-sm', n.match(route.path) ? 'bg-white/15 font-medium' : 'text-white/80 hover:bg-white/10')}>
               {n.label}
             </Link>
           ))}
           <div className="mt-4 border-t border-white/15 px-3 pt-3 text-xs text-white/60">
-            {value.memberships.length > 1 && (
+            {value.access.length > 1 && (
               <select className="mb-2 w-full rounded bg-navy-soft px-2 py-1 text-white" value={value.org.id} onChange={e => value.switchOrg(e.target.value)}>
-                {value.memberships.map(m => <option key={m.organisation_id} value={m.organisation_id}>{m.organisations.name}</option>)}
+                {value.access.map(x => <option key={x.org.id} value={x.org.id}>{x.org.name}</option>)}
               </select>
             )}
             <div className="truncate">{value.userEmail}</div>
-            <div>{stateName(value.org.state_code)} · {value.role}</div>
+            <div>{stateName(value.org.state_code)} · {value.roles.length ? value.roles.map(r => ROLE_LABELS[r]).join(', ') : 'Employee'}</div>
             <button type="button" className="mt-2 text-white/80 underline hover:text-white" onClick={() => sb.auth.signOut()}>Sign out</button>
           </div>
         </nav>
@@ -148,8 +161,4 @@ function Shell({ value }: { value: OrgContextValue }) {
       </main>
     </div>
   );
-}
-
-function NoAccess() {
-  return <p className="text-muted">Your role doesn’t include payroll. Ask the owner to give you payroll access.</p>;
 }

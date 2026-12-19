@@ -20,7 +20,7 @@ export default function Settings() {
 }
 
 function OrganisationSection() {
-  const { org, role, reloadOrg } = useOrg();
+  const { org, roles, reloadOrg } = useOrg();
   const toast = useToast();
   const [name, setName] = useState(org.name);
   const [state, setState] = useState(org.state_code);
@@ -31,7 +31,7 @@ function OrganisationSection() {
     await reloadOrg();
     toast('Saved');
   });
-  const owner = role === 'owner';
+  const owner = roles.includes('owner');
   return (
     <Section title="Organisation" subtitle={owner ? undefined : 'Only the owner can change these'}>
       <ErrorNote error={error} />

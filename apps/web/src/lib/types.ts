@@ -1,7 +1,8 @@
-export type Role = 'owner' | 'payroll' | 'manager';
+export type Role = 'owner' | 'payroll' | 'front_desk' | 'supervisor' | 'device';
 
-export type Organisation = { id: string; name: string; state_code: string };
-export type Membership = { organisation_id: string; role: Role; organisations: Organisation };
+export type Organisation = { id: string; name: string; state_code: string; login_code: string | null };
+export type MemberRow = { organisation_id: string; role: Role; organisations: Organisation };
+export type EmployeeLink = { id: string; organisation_id: string; employee_no: string; full_name: string; outlet_id: string; organisations: Organisation };
 
 export type Outlet = { id: string; organisation_id: string; name: string; state_code: string; is_active: boolean };
 
@@ -23,6 +24,7 @@ export type Employee = {
   bank_account: string | null;
   ifsc: string | null;
   is_active: boolean;
+  user_id: string | null;
   photo_path: string | null;
   id_card_type: IdCardType | null;
   id_card_path: string | null;
