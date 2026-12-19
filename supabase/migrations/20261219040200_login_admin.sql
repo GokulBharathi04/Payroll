@@ -78,6 +78,24 @@ create constraint trigger payroll_local_login_guard
   deferrable initially deferred
   for each row execute function private.guard_payroll_local_login();
 
+-- No account may change its email to a @payroll.local one (that would take a staff username). Other updates
+-- to @payroll.local accounts (password, sign-in times, bans) don't change the email, so they aren't checked.
+create function private.guard_payroll_local_email_change()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if lower(new.email) like '%@payroll.local' then
+    raise exception 'Staff logins are made by the owner in the payroll app' using errcode = '42501';
+  end if;
+  return null;
+end $$;
+
+create constraint trigger payroll_local_email_change_guard
+  after update of email on auth.users
+  deferrable initially deferred
+  for each row
+  when (old.email is distinct from new.email)
+  execute function private.guard_payroll_local_email_change();
+
 revoke execute on all functions in schema private from public, anon, authenticated;
 grant execute on function private.my_organisation_ids(), private.payroll_organisation_ids(),
   private.owner_organisation_ids(), private.my_employee_ids() to authenticated;

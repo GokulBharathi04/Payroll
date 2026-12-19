@@ -1,6 +1,6 @@
 -- Logins: employee link, password-change flag and the service-role admin functions.
 begin;
-select plan(59);
+select plan(63);
 
 -- Logins ending @payroll.local carry the marker manage-users sets (see the auth.users guard).
 insert into auth.users (id, email, aud, role, raw_app_meta_data) values
@@ -214,15 +214,14 @@ select ok(pg_get_functiondef('private.replace_member_roles(uuid, uuid, text[], u
 select ok(pg_get_functiondef('public.admin_remove_access(uuid, uuid, uuid)'::regprocedure)
   ~* 'from public\.organisations[^;]*for update', 'removing access locks the organisation');
 
--- auth.users: only manage-users makes @payroll.local logins. GoTrue adds app_metadata after the insert,
--- in the same transaction, so the check runs at commit (here: when constraints are made immediate).
-select lives_ok($$
-  insert into auth.users (id, email, aud, role)
-  values ('55555555-5555-5555-5555-555555555505', 'kitchena-e0009@payroll.local', 'authenticated', 'authenticated');
-  update auth.users set raw_app_meta_data = raw_app_meta_data || '{"created_by":"manage-users"}'
-  where id = '55555555-5555-5555-5555-555555555505'
-$$, 'manage-users adds its marker after the insert');
-select lives_ok($$ set constraints all immediate $$, 'a marked login passes the check at commit');
+-- auth.users: only manage-users makes @payroll.local logins, and no account can change its email to one.
+-- Both checks are deferred to commit (GoTrue adds app_metadata just after the insert, in the same transaction).
+-- A test never commits, so from here on they run at the end of each statement. Every account inserted above
+-- is either another domain or carries the marker, so this passes.
+-- On Supabase raw_app_meta_data has no default: a bare insert leaves it null.
+reset role;
+set constraints all immediate;
+
 select throws_ok(
   $$ insert into auth.users (id, email, aud, role)
      values ('66666666-6666-6666-6666-666666666606', 'kitchenb-e0001@payroll.local', 'authenticated', 'authenticated') $$,
@@ -240,6 +239,38 @@ select lives_ok(
   $$ insert into auth.users (id, email, aud, role)
      values ('99999999-9999-9999-9999-999999999909', 'someone@example.com', 'authenticated', 'authenticated') $$,
   'other emails sign up as before');
+
+-- What GoTrue does: insert, then merge app_metadata, then commit. Each case runs deferred and is checked at its end.
+select lives_ok($$
+  set constraints all deferred;
+  insert into auth.users (id, email, aud, role)
+  values ('55555555-5555-5555-5555-555555555505', 'kitchena-e0009@payroll.local', 'authenticated', 'authenticated');
+  update auth.users set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"created_by":"manage-users"}'
+  where id = '55555555-5555-5555-5555-555555555505';
+  set constraints all immediate
+$$, 'manage-users adds its marker after the insert: passes at commit');
+select throws_ok($$
+  set constraints all deferred;
+  insert into auth.users (id, email, aud, role, raw_app_meta_data)
+  values ('12121212-1212-1212-1212-121212121212', 'kitchena-e0010@payroll.local', 'authenticated', 'authenticated',
+          '{"provider":"email","providers":["email"]}');
+  set constraints all immediate
+$$, '42501', null, 'a login without the marker fails at commit');
+
+-- Email changes: never to @payroll.local; other changes to a @payroll.local account are fine
+select throws_ok(
+  $$ update auth.users set email = 'kitchena-boss@payroll.local' where id = 'ffffffff-ffff-ffff-ffff-ffffffffff0f' $$,
+  '42501', null, 'an account can''t change its email to a @payroll.local one');
+select throws_ok(
+  $$ update auth.users set email = 'Kitchena-Boss@PAYROLL.LOCAL' where id = 'ffffffff-ffff-ffff-ffff-ffffffffff0f' $$,
+  '42501', null, 'not in upper case either');
+select lives_ok(
+  $$ update auth.users set email = 'f-new@example.com' where id = 'ffffffff-ffff-ffff-ffff-ffffffffff0f' $$,
+  'an account can change its email to another domain');
+select lives_ok(
+  $$ update auth.users set email = email, encrypted_password = 'changed', updated_at = now()
+     where id = 'dddddddd-dddd-dddd-dddd-dddddddddd0d' $$,
+  'a @payroll.local account''s other columns can change (password, sign-in times)');
 
 select * from finish();
 rollback;
