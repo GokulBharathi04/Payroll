@@ -5,7 +5,8 @@ import { useRoute, Link } from './lib/router';
 import { OrgProvider, type OrgContextValue } from './lib/org';
 import type { EmployeeLink, MemberRow, Outlet } from './lib/types';
 import { ROLE_LABELS, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
-import { Loading, ToastProvider, cx } from './components/ui';
+import { Button, Loading, ToastProvider, cx } from './components/ui';
+import { loginGate, type LoginGate } from './lib/loginGate';
 import { stateName } from './lib/payroll';
 import AuthPage, { SetPasswordPage } from './pages/Auth';
 import Onboarding from './pages/Onboarding';
@@ -48,26 +49,34 @@ export default function App() {
   );
 }
 
-type LoginState = { must_change_password: boolean; employee_login: boolean };
-
 // Before any payroll screen: a temporary PIN or password has to be replaced first.
 function ForcedChangeGate({ session }: { session: Session }) {
-  const [state, setState] = useState<LoginState | null>(null);
+  const [gate, setGate] = useState<LoginGate | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
-    setState(null);
-    void sb.rpc('my_login_state').then(({ data, error }) => {
-      if (!live) return;
-      const row = !error && Array.isArray(data) ? (data[0] as LoginState | undefined) : undefined;
-      setState(row ?? { must_change_password: false, employee_login: false });
-    });
+    setGate(null);
+    void sb.rpc('my_login_state').then(res => { if (live) setGate(loginGate(res)); });
     return () => { live = false; };
-  }, [session.user.id]);
+  }, [session.user.id, attempt]);
 
-  if (state === null) return <Loading />;
-  if (state.must_change_password) {
-    return <SetPasswordPage pinOnly={state.employee_login} onDone={() => setState({ ...state, must_change_password: false })} />;
+  if (gate === null) return <Loading />;
+  if (gate === 'check_failed') {
+    return (
+      <div className="flex min-h-full items-center justify-center px-4 py-10">
+        <div className="w-full max-w-sm rounded-lg border border-line bg-white p-5">
+          <p className="mb-4 text-sm">We couldn’t check your login. Check your connection and try again.</p>
+          <div className="flex gap-3">
+            <Button type="button" onClick={() => setAttempt(n => n + 1)}>Try again</Button>
+            <Button type="button" variant="secondary" onClick={() => { void sb.auth.signOut(); }}>Sign out</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (gate.mustChange) {
+    return <SetPasswordPage pinOnly={gate.pinOnly} onDone={() => setGate({ ...gate, mustChange: false })} />;
   }
   return <SignedIn session={session} />;
 }
