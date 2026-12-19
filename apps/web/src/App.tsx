@@ -41,11 +41,35 @@ export default function App() {
   return (
     <ToastProvider>
       {session === undefined ? <Loading />
-        : session && recovering ? <SetPasswordPage onDone={() => { setRecovering(false); window.location.hash = '/'; }} />
-        : session ? <SignedIn session={session} />
+        : session && recovering ? <SetPasswordPage pinOnly={false} onDone={() => { setRecovering(false); window.location.hash = '/'; }} />
+        : session ? <ForcedChangeGate session={session} />
         : <AuthPage />}
     </ToastProvider>
   );
+}
+
+type LoginState = { must_change_password: boolean; employee_login: boolean };
+
+// Before any payroll screen: a temporary PIN or password has to be replaced first.
+function ForcedChangeGate({ session }: { session: Session }) {
+  const [state, setState] = useState<LoginState | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setState(null);
+    void sb.rpc('my_login_state').then(({ data, error }) => {
+      if (!live) return;
+      const row = !error && Array.isArray(data) ? (data[0] as LoginState | undefined) : undefined;
+      setState(row ?? { must_change_password: false, employee_login: false });
+    });
+    return () => { live = false; };
+  }, [session.user.id]);
+
+  if (state === null) return <Loading />;
+  if (state.must_change_password) {
+    return <SetPasswordPage pinOnly={state.employee_login} onDone={() => setState({ ...state, must_change_password: false })} />;
+  }
+  return <SignedIn session={session} />;
 }
 
 function SignedIn({ session }: { session: Session }) {
