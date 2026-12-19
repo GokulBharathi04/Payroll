@@ -36,6 +36,6 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 3. A **payroll run** for a month creates a payslip for everyone with a contract. Enter unpaid days, overtime
    hours and the month's amounts, calculate, approve, then lock once salaries are paid.
 4. **Payslips** can be printed or saved as PDF; the run gives a salary register and a bank transfer file.
-5. **Team and employee logins**: the owner gives office staff a role (owner, payroll, front desk, supervisor or
-   device) in Settings > Team, and payroll staff can create a portal login for each employee (username like
+5. **Team and employee logins**: the owner gives office staff a role (owner, payroll, front desk or supervisor)
+   in Settings > Team, and payroll staff can create a portal login for each employee (username like
    `aasife-e0007`, 6-digit PIN). Everyone chooses a new password or PIN at first sign-in.
