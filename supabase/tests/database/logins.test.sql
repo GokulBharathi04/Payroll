@@ -1,6 +1,6 @@
 -- Logins: employee link, password-change flag and the service-role admin functions.
 begin;
-select plan(46);
+select plan(49);
 
 insert into auth.users (id, email, aud, role) values
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', 'owner-a@example.com', 'authenticated', 'authenticated'),
@@ -11,7 +11,8 @@ insert into auth.users (id, email, aud, role) values
   ('ffffffff-ffff-ffff-ffff-ffffffffff0f', 'f@example.com', 'authenticated', 'authenticated'),
   ('11111111-1111-1111-1111-111111111101', 'kitchena-e0002@payroll.local', 'authenticated', 'authenticated'),
   ('22222222-2222-2222-2222-222222222202', 'h@example.com', 'authenticated', 'authenticated'),
-  ('33333333-3333-3333-3333-333333333303', 'i@example.com', 'authenticated', 'authenticated');
+  ('33333333-3333-3333-3333-333333333303', 'i@example.com', 'authenticated', 'authenticated'),
+  ('44444444-4444-4444-4444-444444444404', 'j@example.com', 'authenticated', 'authenticated');
 
 -- Organisation A (owner A) and organisation B (owner B), each with sample data
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a","role":"authenticated"}', true);
@@ -33,6 +34,11 @@ insert into public.organisation_members (organisation_id, user_id, role) values
   (current_setting('test.org_a')::uuid, '22222222-2222-2222-2222-222222222202', 'front_desk'),
   (current_setting('test.org_a')::uuid, '33333333-3333-3333-3333-333333333303', 'front_desk'),
   (current_setting('test.org_b')::uuid, '33333333-3333-3333-3333-333333333303', 'front_desk');
+-- J: front desk in org A and a linked employee (E0001) in org B.
+insert into public.organisation_members (organisation_id, user_id, role)
+values (current_setting('test.org_a')::uuid, '44444444-4444-4444-4444-444444444404', 'front_desk');
+update public.employees set user_id = '44444444-4444-4444-4444-444444444404'
+  where organisation_id = current_setting('test.org_b')::uuid and employee_no = 'E0001';
 update public.employees set user_id = '22222222-2222-2222-2222-222222222202'
   where organisation_id = current_setting('test.org_a')::uuid and employee_no = 'E0003';
 select set_config('test.rajesh', (select id::text from public.employees
@@ -136,6 +142,13 @@ select throws_ok($$ select public.admin_link_employee_login('aaaaaaaa-aaaa-aaaa-
 select throws_ok($$ select public.admin_link_employee_login('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', current_setting('test.anitha')::uuid, '11111111-1111-1111-1111-111111111101') $$,
   'This person has left');
 select throws_ok($$ select public.admin_prepare_reset('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', current_setting('test.org_a')::uuid, '33333333-3333-3333-3333-333333333303') $$,
+  'This login is also used by another organisation, so it can''t be reset from here.');
+
+select throws_ok($$ select public.admin_link_employee_login('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', (select id from public.employees where organisation_id = current_setting('test.org_a')::uuid and employee_no = 'E0004'), 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e') $$,
+  'That login is already in use');
+select throws_ok($$ select public.admin_add_office_login('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', current_setting('test.org_a')::uuid, 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e', '{front_desk}', '{}') $$,
+  'That login is already in use');
+select throws_ok($$ select public.admin_prepare_reset('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', current_setting('test.org_a')::uuid, '44444444-4444-4444-4444-444444444404') $$,
   'This login is also used by another organisation, so it can''t be reset from here.');
 
 -- Member and employee at once: reset is an employee reset, but only an owner may do it
