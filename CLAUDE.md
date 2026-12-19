@@ -60,17 +60,42 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   secrets). Until then migrations are applied to the dev project with the Supabase MCP `apply_migration`, and
   the file is renamed to the version it recorded (`list_migrations`) so `supabase db push` lines up later.
 - Every business table has `organisation_id` and RLS. Child tables reference parents through
-  `(id, organisation_id)`. Payroll data is visible only to the `owner` and `payroll` roles
-  (`private.payroll_organisation_ids()`); `manager` sees the organisation and outlets only.
+  `(id, organisation_id)`. Roles are `owner`, `payroll`, `front_desk`, `supervisor` and `device`, one
+  `organisation_members` row per role, so a person can hold several. Payroll data is visible only to `owner` and
+  `payroll` (`private.payroll_organisation_ids()`). Other roles see the organisation and outlets; supervisors
+  are limited to their `member_outlets`. Members see only their own membership rows; owners see all of them and
+  change them with `set_member_roles` and `team_logins` (owner only). A linked active employee
+  (`employees.user_id`) reads only their own employee row, their organisation and its outlets.
+- Edge Functions are deployed with the Supabase MCP `deploy_edge_function`; secrets live in Supabase, never in
+  the repo.
 - Privileges are explicit: `anon` gets nothing; `authenticated` gets column-level grants. Runs, payslips,
   lines, contracts and versions are written only by functions (security definer, each checks
   `private.assert_payroll_access`).
 - Amounts are `numeric(14,2)` in rupees; rates `numeric(18,6)`.
 
+## Logins
+
+- Office logins use an email, or `<login_code>-<name>` (`organisations.login_code`, unique). Employees use
+  `<login_code>-<employee no>` (e.g. `aasife-e0007`) with a 6-digit PIN. Sign-in turns a plain username into
+  `<username>@payroll.local`.
+- Everyone chooses a new password or PIN at first sign-in and after a reset: `private.pending_password_changes`,
+  read with `my_login_state()` and cleared by `mark_password_changed()`.
+- The `manage-users` Edge Function (`supabase/functions/manage-users/`) creates office and employee logins,
+  resets passwords and PINs, and removes access. It reads `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from its
+  environment and calls the service-role-only `admin_*` functions. A login used by more than one organisation
+  can't be reset from one of them.
+- Web: payroll screens show only for owner and payroll; other roles and employees see Home for now. Owners
+  manage the team in Settings > Team; owner and payroll create employee logins on the employee page (Portal
+  login card). A Turnstile CAPTCHA shows when `VITE_TURNSTILE_SITE_KEY` is set (from the repository variable
+  `TURNSTILE_SITE_KEY` in `deploy-test.yml`; the secret key lives only in Supabase).
+
 ## Tests
 
 - pgTAP tests in `supabase/tests/database/*.test.sql`, run by `db-check.yml` with `supabase test db`.
   Add tests for every new rule, especially isolation between organisations.
+- Web unit tests: `npm test` (vitest) in `apps/web`, run by `web-check.yml`.
+- Edge Function tests: `deno test --config supabase/functions/manage-users/deno.json supabase/functions/manage-users/`,
+  run by `functions-check.yml`.
 
 ## Writing style for UI text
 
