@@ -1,18 +1,19 @@
 -- Logins: employee link, password-change flag and the service-role admin functions.
 begin;
-select plan(49);
+select plan(59);
 
-insert into auth.users (id, email, aud, role) values
-  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', 'owner-a@example.com', 'authenticated', 'authenticated'),
-  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb0b', 'owner-b@example.com', 'authenticated', 'authenticated'),
-  ('cccccccc-cccc-cccc-cccc-cccccccccc0c', 'p@example.com', 'authenticated', 'authenticated'),
-  ('dddddddd-dddd-dddd-dddd-dddddddddd0d', 'kitchena-desk@payroll.local', 'authenticated', 'authenticated'),
-  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e', 'kitchena-e0001@payroll.local', 'authenticated', 'authenticated'),
-  ('ffffffff-ffff-ffff-ffff-ffffffffff0f', 'f@example.com', 'authenticated', 'authenticated'),
-  ('11111111-1111-1111-1111-111111111101', 'kitchena-e0002@payroll.local', 'authenticated', 'authenticated'),
-  ('22222222-2222-2222-2222-222222222202', 'h@example.com', 'authenticated', 'authenticated'),
-  ('33333333-3333-3333-3333-333333333303', 'i@example.com', 'authenticated', 'authenticated'),
-  ('44444444-4444-4444-4444-444444444404', 'j@example.com', 'authenticated', 'authenticated');
+-- Logins ending @payroll.local carry the marker manage-users sets (see the auth.users guard).
+insert into auth.users (id, email, aud, role, raw_app_meta_data) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', 'owner-a@example.com', 'authenticated', 'authenticated', '{}'),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb0b', 'owner-b@example.com', 'authenticated', 'authenticated', '{}'),
+  ('cccccccc-cccc-cccc-cccc-cccccccccc0c', 'p@example.com', 'authenticated', 'authenticated', '{}'),
+  ('dddddddd-dddd-dddd-dddd-dddddddddd0d', 'kitchena-desk@payroll.local', 'authenticated', 'authenticated', '{"created_by":"manage-users"}'),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e', 'kitchena-e0001@payroll.local', 'authenticated', 'authenticated', '{"created_by":"manage-users"}'),
+  ('ffffffff-ffff-ffff-ffff-ffffffffff0f', 'f@example.com', 'authenticated', 'authenticated', '{}'),
+  ('11111111-1111-1111-1111-111111111101', 'kitchena-e0002@payroll.local', 'authenticated', 'authenticated', '{"created_by":"manage-users"}'),
+  ('22222222-2222-2222-2222-222222222202', 'h@example.com', 'authenticated', 'authenticated', '{}'),
+  ('33333333-3333-3333-3333-333333333303', 'i@example.com', 'authenticated', 'authenticated', '{}'),
+  ('44444444-4444-4444-4444-444444444404', 'j@example.com', 'authenticated', 'authenticated', '{}');
 
 -- Organisation A (owner A) and organisation B (owner B), each with sample data
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a","role":"authenticated"}', true);
@@ -194,6 +195,51 @@ set local role service_role;
 select is(public.admin_remove_access('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', current_setting('test.org_a')::uuid,
   'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e'), true, 'E has no access left');
 select is((select user_id from public.employees where id = current_setting('test.rajesh')::uuid), null, 'Rajesh unlinked');
+
+-- Staff logins can't start an organisation: an office username (D) or a linked employee (H)
+reset role;
+select set_config('request.jwt.claims', '{"sub":"dddddddd-dddd-dddd-dddd-dddddddddd0d","role":"authenticated"}', true);
+set local role authenticated;
+select throws_ok($$ select public.create_organisation('Desk''s kitchen', 'KL') $$,
+  'Staff logins can''t create an organisation', 'an office username can''t create an organisation');
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222202","role":"authenticated"}', true);
+select throws_ok($$ select public.create_organisation('H''s kitchen', 'KL') $$,
+  'Staff logins can''t create an organisation', 'a linked employee can''t create an organisation');
+
+-- Changing roles and removing access lock the organisation row first, so two owners can't remove each other at once
+reset role;
+select set_config('request.jwt.claims', '', true);
+select ok(pg_get_functiondef('private.replace_member_roles(uuid, uuid, text[], uuid[], uuid)'::regprocedure)
+  ~* 'from public\.organisations[^;]*for update', 'role changes lock the organisation');
+select ok(pg_get_functiondef('public.admin_remove_access(uuid, uuid, uuid)'::regprocedure)
+  ~* 'from public\.organisations[^;]*for update', 'removing access locks the organisation');
+
+-- auth.users: only manage-users makes @payroll.local logins. GoTrue adds app_metadata after the insert,
+-- in the same transaction, so the check runs at commit (here: when constraints are made immediate).
+select lives_ok($$
+  insert into auth.users (id, email, aud, role)
+  values ('55555555-5555-5555-5555-555555555505', 'kitchena-e0009@payroll.local', 'authenticated', 'authenticated');
+  update auth.users set raw_app_meta_data = raw_app_meta_data || '{"created_by":"manage-users"}'
+  where id = '55555555-5555-5555-5555-555555555505'
+$$, 'manage-users adds its marker after the insert');
+select lives_ok($$ set constraints all immediate $$, 'a marked login passes the check at commit');
+select throws_ok(
+  $$ insert into auth.users (id, email, aud, role)
+     values ('66666666-6666-6666-6666-666666666606', 'kitchenb-e0001@payroll.local', 'authenticated', 'authenticated') $$,
+  '42501', null, 'a plain sign-up can''t take a @payroll.local login');
+select throws_ok(
+  $$ insert into auth.users (id, email, aud, role)
+     values ('77777777-7777-7777-7777-777777777707', 'Kitchenb-Desk@Payroll.Local', 'authenticated', 'authenticated') $$,
+  '42501', null, 'upper case doesn''t get round it');
+select lives_ok(
+  $$ insert into auth.users (id, email, aud, role, raw_app_meta_data)
+     values ('88888888-8888-8888-8888-888888888808', 'kitchenb-desk@payroll.local', 'authenticated', 'authenticated',
+             '{"provider":"email","created_by":"manage-users"}') $$,
+  'manage-users logins are allowed');
+select lives_ok(
+  $$ insert into auth.users (id, email, aud, role)
+     values ('99999999-9999-9999-9999-999999999909', 'someone@example.com', 'authenticated', 'authenticated') $$,
+  'other emails sign up as before');
 
 select * from finish();
 rollback;

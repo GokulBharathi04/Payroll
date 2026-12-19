@@ -1,5 +1,6 @@
 -- Logins, part 2: employees can sign in (and see only themselves), a "must change password" flag,
--- and service-role-only admin functions the Edge Function calls to manage logins.
+-- service-role-only admin functions the Edge Function calls to manage logins, and guards so that
+-- staff usernames (@payroll.local) can't be claimed by public sign-up or used to start an organisation.
 -- employees.user_id already exists (added with the team roles).
 
 -- ---------------------------------------------------------------------------
@@ -55,9 +56,57 @@ returns boolean language sql stable security definer set search_path = '' as $$
                  where e.user_id = p_user_id and e.organisation_id is distinct from p_except_organisation_id);
 $$;
 
+-- Only the manage-users Edge Function makes @payroll.local logins: it sets app_metadata.created_by.
+-- GoTrue writes app_metadata with an update after the insert, in the same transaction, so this is a
+-- deferred constraint trigger that reads the row as it stands at commit. Existing rows are untouched.
+create function private.guard_payroll_local_login()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (
+    select 1 from auth.users u
+    where u.id = new.id
+      and lower(u.email) like '%@payroll.local'
+      and coalesce(u.raw_app_meta_data ->> 'created_by', '') <> 'manage-users'
+  ) then
+    raise exception 'Staff logins are made by the owner in the payroll app' using errcode = '42501';
+  end if;
+  return null;
+end $$;
+
+create constraint trigger payroll_local_login_guard
+  after insert on auth.users
+  deferrable initially deferred
+  for each row execute function private.guard_payroll_local_login();
+
 revoke execute on all functions in schema private from public, anon, authenticated;
 grant execute on function private.my_organisation_ids(), private.payroll_organisation_ids(),
   private.owner_organisation_ids(), private.my_employee_ids() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Staff logins can't start an organisation (replaces the foundation's version; grants are kept)
+-- ---------------------------------------------------------------------------
+create or replace function public.create_organisation(p_name text, p_state_code text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_id  uuid;
+  v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null then
+    raise exception 'Sign in first' using errcode = '42501';
+  end if;
+  if exists (select 1 from auth.users u where u.id = v_uid and lower(u.email) like '%@payroll.local')
+     or exists (select 1 from public.employees e where e.user_id = v_uid) then
+    raise exception 'Staff logins can''t create an organisation' using errcode = '42501';
+  end if;
+  if coalesce(trim(p_name), '') = '' then
+    raise exception 'Give the organisation a name';
+  end if;
+  insert into public.organisations (name, state_code)
+  values (trim(p_name), upper(trim(p_state_code)))
+  returning id into v_id;
+  insert into public.organisation_members (organisation_id, user_id, role) values (v_id, v_uid, 'owner');
+  return v_id;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- For the signed-in user
@@ -197,6 +246,9 @@ end $$;
 create function public.admin_remove_access(p_actor uuid, p_organisation_id uuid, p_user_id uuid)
 returns boolean language plpgsql security definer set search_path = '' as $$
 begin
+  -- One change at a time per organisation (see private.replace_member_roles).
+  perform 1 from public.organisations o where o.id = p_organisation_id for update;
+
   if not private.actor_has_access(p_actor, p_organisation_id, false) then
     raise exception 'You don''t have access to this person''s login' using errcode = '42501';
   end if;
