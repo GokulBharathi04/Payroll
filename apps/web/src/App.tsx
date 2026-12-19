@@ -76,7 +76,8 @@ function ForcedChangeGate({ session }: { session: Session }) {
     );
   }
   if (gate.mustChange) {
-    return <SetPasswordPage pinOnly={gate.pinOnly} onDone={() => setGate({ ...gate, mustChange: false })} />;
+    return <SetPasswordPage pinOnly={gate.pinOnly} onDone={() => setGate({ ...gate, mustChange: false })}
+      onSignOut={() => { void sb.auth.signOut(); }} />;
   }
   return <SignedIn session={session} />;
 }
@@ -113,6 +114,7 @@ function SignedIn({ session }: { session: Session }) {
   if (!current) return <Onboarding onCreated={id => { writeOrgKey(id); setOrgId(id); void load(); }} />;
 
   const value: OrgContextValue = {
+    userId: session.user.id,
     userEmail: session.user.email ?? '',
     org: current.org,
     roles: current.roles,

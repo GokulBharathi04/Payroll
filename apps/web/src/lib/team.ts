@@ -1,10 +1,43 @@
 import { sb } from './supabase';
 import type { Role } from './types';
 
+// One row of team_logins(). The employee columns are null for office logins; is_active is false
+// once the linked employee has left.
 export type TeamLogin = {
   user_id: string; login: string; roles: Role[]; outlet_ids: string[];
-  employee_id: string | null; employee_no: string | null; employee_name: string | null;
+  employee_id: string | null; employee_no: string | null; employee_name: string | null; is_active: boolean | null;
 };
+
+// What manage-users answers to remove_access. deleted is false when the account could only be blocked.
+export type RemoveResult = { removed: boolean; signed_out_everywhere: boolean; deleted: boolean };
+
+export const OFFICE_ROLES: Role[] = ['owner', 'payroll', 'front_desk', 'supervisor'];
+// A login linked to an employee (a staff login) can only be front desk or a supervisor.
+export const STAFF_ROLES: Role[] = ['front_desk', 'supervisor'];
+
+export const roleChoices = (t: Pick<TeamLogin, 'employee_id'>): Role[] => (t.employee_id ? STAFF_ROLES : OFFICE_ROLES);
+
+// Checks the roles picked for a login. A staff login may have none: it keeps its employee login.
+export function rolesError(roles: Role[], outletIds: string[], staff: boolean): string | null {
+  if (roles.length === 0 && !staff) return 'Pick at least one role';
+  if (roles.includes('supervisor') && outletIds.length === 0) return 'Pick the outlets this supervisor looks after';
+  return null;
+}
+
+export const hasLeft = (t: TeamLogin) => t.employee_id !== null && t.is_active === false;
+
+// The signed-in owner can't reset or remove their own login from the team list.
+export const canManageLogin = (t: TeamLogin, myUserId: string) => t.user_id !== myUserId;
+
+export const resetQuestion = (login: string, pin: boolean) =>
+  `Reset ${login}’s ${pin ? 'PIN' : 'password'}? Their current one stops working.`;
+
+export const removeLoginQuestion = (name: string) =>
+  `Remove ${name}’s portal login? They’ll be signed out and can’t sign in. You can create a new login for them later.`;
+
+// The account is deleted when no access is left. If it could only be blocked, its login can't be made again.
+export const removedMessage = (done: string, r: RemoveResult) =>
+  r.signed_out_everywhere && !r.deleted ? `${done}. The same login can’t be created again.` : done;
 
 export type ManageUsersRequest =
   | { action: 'create_office_login'; organisation_id: string; email?: string; username?: string; roles: Role[]; outlet_ids: string[] }

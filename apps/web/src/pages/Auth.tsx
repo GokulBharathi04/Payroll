@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Turnstile } from '@marsidev/react-turnstile';
 import { sb, errorText } from '../lib/supabase';
-import { newSecretError } from '../lib/passwords';
+import { newSecretError, signUpError } from '../lib/passwords';
 import { Button, ErrorNote, Field, Notice, Tabs } from '../components/ui';
 
 type Mode = 'signin' | 'signup' | 'reset';
@@ -30,6 +30,10 @@ export default function AuthPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (mode === 'signup') {
+      const problem = signUpError(email, password);
+      if (problem) { setError(problem); setInfo(null); return; }
+    }
     setBusy(true); setError(null); setInfo(null);
     try {
       if (mode === 'signin') {
@@ -85,9 +89,9 @@ export default function AuthPage() {
               <input className="input" type={mode === 'signin' ? 'text' : 'email'} autoComplete={mode === 'signin' ? 'username' : 'email'} required value={email} onChange={e => setEmail(e.target.value)} />
             </Field>
             {mode !== 'reset' && (
-              <Field label={mode === 'signin' ? 'Password or PIN' : 'Password'} hint={mode === 'signup' ? 'At least 6 characters' : undefined}>
+              <Field label={mode === 'signin' ? 'Password or PIN' : 'Password'} hint={mode === 'signup' ? 'At least 8 characters' : undefined}>
                 <input className="input" type="password" autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                  required minLength={6} value={password} onChange={e => setPassword(e.target.value)} />
+                  required minLength={mode === 'signup' ? 8 : 6} value={password} onChange={e => setPassword(e.target.value)} />
               </Field>
             )}
             {TURNSTILE_SITE_KEY && (
@@ -109,7 +113,8 @@ export default function AuthPage() {
 }
 
 // Shown after opening a password reset link, and after a first sign-in with a temporary PIN or password.
-export function SetPasswordPage({ pinOnly, onDone }: { pinOnly: boolean; onDone: () => void }) {
+// onSignOut gives a way out of the forced change (someone else's device, or no time now).
+export function SetPasswordPage({ pinOnly, onDone, onSignOut }: { pinOnly: boolean; onDone: () => void; onSignOut?: () => void }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -152,6 +157,9 @@ export function SetPasswordPage({ pinOnly, onDone }: { pinOnly: boolean; onDone:
               onChange={e => setConfirm(e.target.value)} />
           </Field>
           <Button type="submit" busy={busy}>{pinOnly ? 'Save PIN' : 'Save password'}</Button>
+          {onSignOut && (
+            <button type="button" className="text-sm text-teal-ink hover:underline" onClick={onSignOut}>Sign out</button>
+          )}
         </div>
       </form>
     </div>

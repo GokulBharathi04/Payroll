@@ -4,6 +4,7 @@ import type { OrgAccess } from './access';
 
 // The signed-in person's current organisation, their roles in it and its outlets.
 export type OrgContextValue = {
+  userId: string;
   userEmail: string;
   org: Organisation;
   roles: Role[];

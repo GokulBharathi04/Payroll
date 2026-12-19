@@ -3,34 +3,30 @@ import { sb, run } from '../lib/supabase';
 import { useLoad, useAction } from '../lib/hooks';
 import { useOrg } from '../lib/org';
 import { ROLE_LABELS } from '../lib/access';
-import { manageUsers, type TeamLogin } from '../lib/team';
+import {
+  canManageLogin, hasLeft, manageUsers, OFFICE_ROLES, removedMessage, resetQuestion, roleChoices, rolesError,
+  type RemoveResult, type TeamLogin,
+} from '../lib/team';
 import type { Role } from '../lib/types';
-import { Button, Checkbox, ErrorNote, Field, Loading, Modal, Section, useToast } from '../components/ui';
-
-const OFFICE_ROLES: Role[] = ['owner', 'payroll', 'front_desk', 'supervisor'];
+import { Badge, Button, Checkbox, ErrorNote, Field, Loading, Modal, Section, useToast } from '../components/ui';
 
 type Secret = { title: string; login: string; secret: string; label: string };
 
 export default function TeamSection() {
-  const { org, outlets } = useOrg();
+  const { org, outlets, userId } = useOrg();
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<TeamLogin | null>(null);
+  const [resetting, setResetting] = useState<TeamLogin | null>(null);
   const [removing, setRemoving] = useState<TeamLogin | null>(null);
   const [secret, setSecret] = useState<Secret | null>(null);
   const { data, error, loading, reload } = useLoad(
     () => run<TeamLogin[]>(sb.rpc('team_logins', { p_organisation_id: org.id })), [org.id]);
-  const { error: resetError, act } = useAction();
   const outletName = (id: string) => outlets.find(o => o.id === id)?.name ?? 'Unknown outlet';
-
-  const reset = (t: TeamLogin) => act(async () => {
-    const r = await manageUsers<{ temporary_password: string }>({ action: 'reset_password', organisation_id: org.id, user_id: t.user_id });
-    setSecret({ title: t.employee_id ? 'New PIN' : 'New temporary password', login: t.login, secret: r.temporary_password, label: t.employee_id ? 'PIN' : 'Temporary password' });
-  });
 
   return (
     <Section title="Team" subtitle="Everyone who can sign in to this organisation"
       actions={<Button size="sm" variant="secondary" onClick={() => setAdding(true)}>Add login</Button>}>
-      <ErrorNote error={error ?? resetError} />
+      <ErrorNote error={error} />
       {loading && !data ? <Loading /> : (data?.length ?? 0) === 0 ? (
         <p className="text-sm text-muted">No logins yet.</p>
       ) : (
@@ -43,11 +39,18 @@ export default function TeamSection() {
                   <td className="font-medium">{t.login}</td>
                   <td>{t.roles.map(r => ROLE_LABELS[r] ?? r).join(', ') || '—'}</td>
                   <td>{t.roles.includes('supervisor') ? (t.outlet_ids.map(outletName).join(', ') || 'None') : '—'}</td>
-                  <td>{t.employee_id ? `${t.employee_name ?? ''} (${t.employee_no ?? ''})` : '—'}</td>
+                  <td>
+                    {t.employee_id ? `${t.employee_name ?? ''} (${t.employee_no ?? ''})` : '—'}
+                    {hasLeft(t) && <span className="ml-2"><Badge>Left</Badge></span>}
+                  </td>
                   <td className="whitespace-nowrap text-right">
                     <Button size="sm" variant="ghost" onClick={() => setChanging(t)}>Change roles</Button>
-                    <Button size="sm" variant="ghost" onClick={() => void reset(t)}>{t.employee_id ? 'Reset PIN' : 'Reset password'}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setRemoving(t)}>Remove access</Button>
+                    {canManageLogin(t, userId) && (
+                      <>
+                        <Button size="sm" variant="ghost" onClick={() => setResetting(t)}>{t.employee_id ? 'Reset PIN' : 'Reset password'}</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setRemoving(t)}>Remove access</Button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -57,14 +60,15 @@ export default function TeamSection() {
       )}
       <AddLoginModal open={adding} onClose={() => setAdding(false)} onDone={reload} />
       <ChangeRolesModal login={changing} onClose={() => setChanging(null)} onSaved={async () => { setChanging(null); await reload(); }} />
+      <ResetModal login={resetting} onClose={() => setResetting(null)} onReset={s => { setResetting(null); setSecret(s); }} />
       <RemoveModal login={removing} onClose={() => setRemoving(null)} onRemoved={async () => { setRemoving(null); await reload(); }} />
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
     </Section>
   );
 }
 
-function RoleChoices({ roles, outletIds, onRoles, onOutlets }: {
-  roles: Role[]; outletIds: string[]; onRoles: (r: Role[]) => void; onOutlets: (o: string[]) => void;
+function RoleChoices({ choices, roles, outletIds, onRoles, onOutlets }: {
+  choices: Role[]; roles: Role[]; outletIds: string[]; onRoles: (r: Role[]) => void; onOutlets: (o: string[]) => void;
 }) {
   const { outlets } = useOrg();
   const toggle = <T,>(list: T[], v: T, on: boolean) => on ? [...list, v] : list.filter(x => x !== v);
@@ -72,7 +76,7 @@ function RoleChoices({ roles, outletIds, onRoles, onOutlets }: {
     <>
       <Field label="Roles">
         <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {OFFICE_ROLES.map(r => <Checkbox key={r} label={ROLE_LABELS[r]} checked={roles.includes(r)} onChange={on => onRoles(toggle(roles, r, on))} />)}
+          {choices.map(r => <Checkbox key={r} label={ROLE_LABELS[r]} checked={roles.includes(r)} onChange={on => onRoles(toggle(roles, r, on))} />)}
         </div>
       </Field>
       {roles.includes('supervisor') && (
@@ -86,9 +90,9 @@ function RoleChoices({ roles, outletIds, onRoles, onOutlets }: {
   );
 }
 
-function checkRoles(roles: Role[], outletIds: string[]) {
-  if (roles.length === 0) throw new Error('Pick at least one role');
-  if (roles.includes('supervisor') && outletIds.length === 0) throw new Error('Pick the outlets this supervisor looks after');
+function checkRoles(roles: Role[], outletIds: string[], staff: boolean) {
+  const problem = rolesError(roles, outletIds, staff);
+  if (problem) throw new Error(problem);
 }
 
 function AddLoginModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => Promise<void> }) {
@@ -104,7 +108,7 @@ function AddLoginModal({ open, onClose, onDone }: { open: boolean; onClose: () =
   const close = () => { setValue(''); setRoles([]); setOutletIds([]); setResult(null); setKind('email'); setError(null); onClose(); };
   const save = () => act(async () => {
     if (!value.trim()) throw new Error(kind === 'email' ? 'Enter an email' : 'Enter a username');
-    checkRoles(roles, outletIds);
+    checkRoles(roles, outletIds, false);
     const outlet_ids = roles.includes('supervisor') ? outletIds : [];
     const r = await manageUsers<{ login: string; temporary_password: string }>({
       action: 'create_office_login', organisation_id: org.id, roles, outlet_ids,
@@ -133,7 +137,7 @@ function AddLoginModal({ open, onClose, onDone }: { open: boolean; onClose: () =
             ? <input className="input" type="email" value={value} onChange={e => setValue(e.target.value)} autoFocus />
             : <div className="flex items-center gap-1"><span className="text-sm text-muted">{org.login_code}-</span><input className="input" value={value} onChange={e => setValue(e.target.value)} autoFocus /></div>}
         </Field>
-        <RoleChoices roles={roles} outletIds={outletIds} onRoles={setRoles} onOutlets={setOutletIds} />
+        <RoleChoices choices={OFFICE_ROLES} roles={roles} outletIds={outletIds} onRoles={setRoles} onOutlets={setOutletIds} />
       </div>
     </Modal>
   );
@@ -147,11 +151,14 @@ function ChangeRolesModal({ login, onClose, onSaved }: { login: TeamLogin | null
 function ChangeRolesForm({ login, onClose, onSaved }: { login: TeamLogin; onClose: () => void; onSaved: () => Promise<void> }) {
   const { org } = useOrg();
   const toast = useToast();
-  const [roles, setRoles] = useState<Role[]>(login.roles.filter(r => OFFICE_ROLES.includes(r)));
+  // A staff login (linked to an employee) can only be front desk or a supervisor, or have no role.
+  const staff = login.employee_id !== null;
+  const choices = roleChoices(login);
+  const [roles, setRoles] = useState<Role[]>(login.roles.filter(r => choices.includes(r)));
   const [outletIds, setOutletIds] = useState<string[]>(login.outlet_ids);
   const { busy, error, act } = useAction();
   const save = () => act(async () => {
-    checkRoles(roles, outletIds);
+    checkRoles(roles, outletIds, staff);
     await run(sb.rpc('set_member_roles', {
       p_organisation_id: org.id, p_user_id: login.user_id, p_roles: roles,
       p_outlet_ids: roles.includes('supervisor') ? outletIds : [],
@@ -164,8 +171,28 @@ function ChangeRolesForm({ login, onClose, onSaved }: { login: TeamLogin; onClos
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Save</Button></>}>
       <ErrorNote error={error} />
       <div className="flex flex-col gap-3">
-        <RoleChoices roles={roles} outletIds={outletIds} onRoles={setRoles} onOutlets={setOutletIds} />
+        {staff && <p className="text-sm text-muted">This is an employee login: it can be front desk or a supervisor. With no role ticked they keep their employee login.</p>}
+        <RoleChoices choices={choices} roles={roles} outletIds={outletIds} onRoles={setRoles} onOutlets={setOutletIds} />
       </div>
+    </Modal>
+  );
+}
+
+function ResetModal({ login, onClose, onReset }: { login: TeamLogin | null; onClose: () => void; onReset: (s: Secret) => void }) {
+  const { org } = useOrg();
+  const { busy, error, setError, act } = useAction();
+  if (!login) return null;
+  const pin = login.employee_id !== null;
+  const close = () => { setError(null); onClose(); };
+  const reset = () => act(async () => {
+    const r = await manageUsers<{ temporary_password: string }>({ action: 'reset_password', organisation_id: org.id, user_id: login.user_id });
+    onReset({ title: pin ? 'New PIN' : 'New temporary password', login: login.login, secret: r.temporary_password, label: pin ? 'PIN' : 'Temporary password' });
+  });
+  return (
+    <Modal open title={pin ? 'Reset PIN' : 'Reset password'} onClose={close}
+      footer={<><Button variant="secondary" onClick={close}>Cancel</Button><Button busy={busy} onClick={reset}>{pin ? 'Reset PIN' : 'Reset password'}</Button></>}>
+      <ErrorNote error={error} />
+      <p className="text-sm">{resetQuestion(login.login, pin)}</p>
     </Modal>
   );
 }
@@ -177,8 +204,8 @@ function RemoveModal({ login, onClose, onRemoved }: { login: TeamLogin | null; o
   if (!login) return null;
   const close = () => { setError(null); onClose(); };
   const remove = () => act(async () => {
-    await manageUsers({ action: 'remove_access', organisation_id: org.id, user_id: login.user_id });
-    toast('Access removed');
+    const r = await manageUsers<RemoveResult>({ action: 'remove_access', organisation_id: org.id, user_id: login.user_id });
+    toast(removedMessage('Access removed', r));
     await onRemoved();
   });
   return (

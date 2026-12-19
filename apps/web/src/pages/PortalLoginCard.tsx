@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAction } from '../lib/hooks';
 import { useOrg } from '../lib/org';
-import { employeeUsername, manageUsers } from '../lib/team';
+import { employeeUsername, manageUsers, removedMessage, removeLoginQuestion, resetQuestion, type RemoveResult } from '../lib/team';
 import type { Employee } from '../lib/types';
 import { Button, ErrorNote, Modal, Section, useToast } from '../components/ui';
 
@@ -13,6 +13,7 @@ export default function PortalLoginCard({ employee, onChanged }: { employee: Emp
   const toast = useToast();
   const [shown, setShown] = useState<Shown | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const { busy, error, setError, act } = useAction();
 
   const username = org.login_code ? employeeUsername(org.login_code, employee.employee_no) : '';
@@ -26,14 +27,15 @@ export default function PortalLoginCard({ employee, onChanged }: { employee: Emp
   const reset = () => act(async () => {
     if (!userId) return;
     const r = await manageUsers<{ temporary_password: string }>({ action: 'reset_password', organisation_id: org.id, user_id: userId });
+    setConfirmReset(false);
     setShown({ username, pin: r.temporary_password });
   });
   const remove = () => act(async () => {
     if (!userId) return;
-    await manageUsers({ action: 'remove_access', organisation_id: org.id, user_id: userId });
+    const r = await manageUsers<RemoveResult>({ action: 'remove_access', organisation_id: org.id, user_id: userId });
     setRemoving(false);
     setShown(null);
-    toast('Login removed');
+    toast(removedMessage('Login removed', r));
     onChanged();
   });
   const copy = async (text: string) => {
@@ -57,7 +59,7 @@ export default function PortalLoginCard({ employee, onChanged }: { employee: Emp
       <div className="flex flex-col items-start gap-3">
         <p className="text-sm">Username: <span className="font-medium">{username}</span></p>
         <div className="flex gap-2">
-          <Button size="sm" variant="secondary" busy={busy} onClick={reset}>Reset PIN</Button>
+          <Button size="sm" variant="secondary" onClick={() => { setError(null); setConfirmReset(true); }}>Reset PIN</Button>
           <Button size="sm" variant="ghost" onClick={() => { setError(null); setRemoving(true); }}>Remove login</Button>
         </div>
       </div>
@@ -65,9 +67,9 @@ export default function PortalLoginCard({ employee, onChanged }: { employee: Emp
   }
 
   return (
-    <Section title="Portal login" subtitle="Lets this person see their own payslips">
+    <Section title="Portal login" subtitle="Lets this person sign in to the staff portal">
       <div className="p-4">
-        <ErrorNote error={removing ? null : error} />
+        <ErrorNote error={removing || confirmReset ? null : error} />
         {shown && (
           <div className="mb-3 rounded-md border border-line bg-slate-50 p-3 text-sm">
             <p>Username: <span className="font-medium">{shown.username}</span></p>
@@ -79,10 +81,15 @@ export default function PortalLoginCard({ employee, onChanged }: { employee: Emp
         )}
         {body}
       </div>
+      <Modal open={confirmReset} title="Reset PIN" onClose={() => setConfirmReset(false)}
+        footer={<><Button variant="secondary" onClick={() => setConfirmReset(false)}>Cancel</Button><Button busy={busy} onClick={reset}>Reset PIN</Button></>}>
+        <ErrorNote error={error} />
+        <p className="text-sm">{resetQuestion(username, true)}</p>
+      </Modal>
       <Modal open={removing} title="Remove login" onClose={() => setRemoving(false)}
         footer={<><Button variant="secondary" onClick={() => setRemoving(false)}>Cancel</Button><Button variant="danger" busy={busy} onClick={remove}>Remove login</Button></>}>
         <ErrorNote error={error} />
-        <p className="text-sm">Remove {employee.full_name}’s portal login? They will be signed out and can’t sign in until you create a new one.</p>
+        <p className="text-sm">{removeLoginQuestion(employee.full_name)}</p>
       </Modal>
     </Section>
   );
