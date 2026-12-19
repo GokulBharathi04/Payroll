@@ -46,6 +46,15 @@ returns void language sql security definer set search_path = '' as $$
   on conflict (user_id) do update set set_at = now();
 $$;
 
+-- Does this account already have a membership or employee link, optionally only outside one organisation?
+create function private.login_in_use(p_user_id uuid, p_except_organisation_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.organisation_members m
+                 where m.user_id = p_user_id and m.organisation_id is distinct from p_except_organisation_id)
+      or exists (select 1 from public.employees e
+                 where e.user_id = p_user_id and e.organisation_id is distinct from p_except_organisation_id);
+$$;
+
 revoke execute on all functions in schema private from public, anon, authenticated;
 grant execute on function private.my_organisation_ids(), private.payroll_organisation_ids(),
   private.owner_organisation_ids(), private.my_employee_ids() to authenticated;
@@ -104,6 +113,9 @@ create function public.admin_add_office_login(
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   perform public.admin_assert_owner(p_actor, p_organisation_id);
+  if private.login_in_use(p_user_id, null) then
+    raise exception 'That login is already in use';
+  end if;
   perform private.check_team_roles(p_organisation_id, p_roles, p_outlet_ids);
   perform private.replace_member_roles(p_organisation_id, p_user_id, p_roles, p_outlet_ids, p_actor);
   perform private.flag_password_change(p_user_id);
@@ -140,8 +152,14 @@ begin
   if not found or not private.actor_has_access(p_actor, v_emp.organisation_id, false) then
     raise exception 'You don''t have access to this person''s login' using errcode = '42501';
   end if;
+  if not v_emp.is_active then
+    raise exception 'This person has left';
+  end if;
   if v_emp.user_id is not null then
     raise exception 'This person already has a login';
+  end if;
+  if private.login_in_use(p_user_id, null) then
+    raise exception 'That login is already in use';
   end if;
   update public.employees set user_id = p_user_id where id = p_employee_id;
   perform private.flag_password_change(p_user_id);
@@ -151,22 +169,27 @@ create function public.admin_prepare_reset(p_actor uuid, p_organisation_id uuid,
 returns text language plpgsql security definer set search_path = '' as $$
 declare
   v_kind text;
+  v_member boolean;
+  v_employee boolean;
 begin
   if not private.actor_has_access(p_actor, p_organisation_id, false) then
     raise exception 'You don''t have access to this person''s login' using errcode = '42501';
   end if;
-  if exists (select 1 from public.organisation_members m
-             where m.organisation_id = p_organisation_id and m.user_id = p_user_id) then
-    if not private.actor_has_access(p_actor, p_organisation_id, true) then
-      raise exception 'Only the owner can reset this login' using errcode = '42501';
-    end if;
-    v_kind := 'office';
-  elsif exists (select 1 from public.employees e
-                where e.organisation_id = p_organisation_id and e.user_id = p_user_id) then
-    v_kind := 'employee';
-  else
+  v_member := exists (select 1 from public.organisation_members m
+                      where m.organisation_id = p_organisation_id and m.user_id = p_user_id);
+  v_employee := exists (select 1 from public.employees e
+                        where e.organisation_id = p_organisation_id and e.user_id = p_user_id);
+  if not v_member and not v_employee then
     raise exception 'That person has no login in this organisation';
   end if;
+  -- A password belongs to the account, not the organisation: never reset one used elsewhere.
+  if private.login_in_use(p_user_id, p_organisation_id) then
+    raise exception 'This login is also used by another organisation, so it can''t be reset from here.';
+  end if;
+  if v_member and not private.actor_has_access(p_actor, p_organisation_id, true) then
+    raise exception 'Only the owner can reset this login' using errcode = '42501';
+  end if;
+  v_kind := case when v_employee then 'employee' else 'office' end;
   perform private.flag_password_change(p_user_id);
   return v_kind;
 end $$;
