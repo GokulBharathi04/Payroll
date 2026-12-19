@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { type Deps, handle } from './handler.ts';
+import { type Deps, handle, Refusal } from './handler.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -49,19 +49,21 @@ Deno.serve(async (req) => {
       if (error) throw { message: error.message, code: error.code };
       return data as T;
     },
-    async createUser(email, password) {
-      const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+    async createUser(email, password, appMetadata) {
+      const { data, error } = await admin.auth.admin.createUser({
+        email, password, email_confirm: true, app_metadata: appMetadata,
+      });
       if (error || !data.user) {
         if (error && /already|registered|exists/i.test(error.message)) {
-          throw { message: 'That login is already in use', code: 'user_exists' };
+          throw new Refusal('That login is already in use');
         }
-        throw new Error('createUser failed');
+        throw new Error(`createUser failed: ${error?.message ?? 'no user returned'}`);
       }
       return data.user.id;
     },
     async deleteUser(userId) {
       const { error } = await admin.auth.admin.deleteUser(userId);
-      if (error) throw new Error('deleteUser failed');
+      if (error) throw new Error(`deleteUser failed: ${error.message}`);
     },
     async setPassword(userId, password) {
       const { error } = await admin.auth.admin.updateUserById(userId, { password });
@@ -73,6 +75,7 @@ Deno.serve(async (req) => {
     },
     randomPin: () => randomInts(6, 10).join(''),
     randomPassword: () => randomInts(12, ALPHABET.length).map((i) => ALPHABET[i]).join(''),
+    logError: (message) => console.error(message),
   };
 
   let body: unknown = null;
