@@ -1,0 +1,16 @@
+name: functions-check
+
+on:
+  pull_request:
+    paths: ['supabase/functions/**', '.github/workflows/functions-check.yml']
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test --config supabase/functions/manage-users/deno.json supabase/functions/manage-users/
+      - run: deno check --config supabase/functions/manage-users/deno.json supabase/functions/manage-users/index.ts

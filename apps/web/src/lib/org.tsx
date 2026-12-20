@@ -1,12 +1,15 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import type { Membership, Organisation, Outlet, Role } from './types';
+import type { EmployeeLink, Organisation, Outlet, Role } from './types';
+import type { OrgAccess } from './access';
 
-// The signed-in person's current organisation, their role in it and its outlets.
+// The signed-in person's current organisation, their roles in it and its outlets.
 export type OrgContextValue = {
+  userId: string;
   userEmail: string;
   org: Organisation;
-  role: Role;
-  memberships: Membership[];
+  roles: Role[];
+  employee: EmployeeLink | null;
+  access: OrgAccess[];
   outlets: Outlet[];
   switchOrg: (id: string) => void;
   reloadOrg: () => Promise<void>;

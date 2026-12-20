@@ -4,15 +4,19 @@ import { useLoad, useAction } from '../lib/hooks';
 import { useOrg } from '../lib/org';
 import { fmtMoney } from '../lib/format';
 import { STATES, stateName, PF_ESI_NOTE } from '../lib/payroll';
+import { LOGIN_CODE_RE } from '../lib/team';
+import TeamSection from './TeamSection';
 import type { Outlet, SlabRow, SlabTable } from '../lib/types';
 import { Badge, Button, Checkbox, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, useToast } from '../components/ui';
 
 export default function Settings() {
+  const { roles } = useOrg();
   return (
     <>
       <PageHeader title="Settings" />
       <OrganisationSection />
       <OutletsSection />
+      {roles.includes('owner') && <TeamSection />}
       <SlabsSection />
       <Notice>{PF_ESI_NOTE}</Notice>
     </>
@@ -20,24 +24,38 @@ export default function Settings() {
 }
 
 function OrganisationSection() {
-  const { org, role, reloadOrg } = useOrg();
+  const { org, roles, reloadOrg } = useOrg();
   const toast = useToast();
   const [name, setName] = useState(org.name);
   const [state, setState] = useState(org.state_code);
   const { busy, error, act } = useAction();
-  useEffect(() => { setName(org.name); setState(org.state_code); }, [org]);
+  const [code, setCode] = useState(org.login_code ?? '');
+  useEffect(() => { setName(org.name); setState(org.state_code); setCode(org.login_code ?? ''); }, [org]);
+  const codeBad = code !== '' && !LOGIN_CODE_RE.test(code);
   const save = () => act(async () => {
-    await run(sb.from('organisations').update({ name: name.trim(), state_code: state }).eq('id', org.id));
+    if (codeBad) throw new Error('Login code: lowercase letters and digits, 3 to 20.');
+    try {
+      await run(sb.from('organisations').update({ name: name.trim(), state_code: state, login_code: code === '' ? null : code }).eq('id', org.id));
+    } catch (e) {
+      if ((e as { code?: string }).code === '23505') throw new Error('That code is already used.');
+      throw e;
+    }
     await reloadOrg();
     toast('Saved');
   });
-  const owner = role === 'owner';
+  const owner = roles.includes('owner');
   return (
     <Section title="Organisation" subtitle={owner ? undefined : 'Only the owner can change these'}>
       <ErrorNote error={error} />
       <FormGrid cols={3}>
         <Field label="Name"><input className="input" value={name} onChange={e => setName(e.target.value)} disabled={!owner} /></Field>
         <Field label="State"><Select value={state} onChange={setState} disabled={!owner} options={STATES.map(s => ({ value: s.code, label: s.name }))} /></Field>
+        {owner && (
+          <Field label="Login code" className="sm:col-span-3"
+            hint={<span className={codeBad ? 'text-red-700' : undefined}>Short code staff type before their employee number, like aasife-e0007. Lowercase letters and digits, 3 to 20.</span>}>
+            <input className="input" value={code} onChange={e => setCode(e.target.value.trim())} />
+          </Field>
+        )}
         {owner && <div className="flex items-end"><Button busy={busy} onClick={save}>Save</Button></div>}
       </FormGrid>
     </Section>
