@@ -37,12 +37,12 @@ select public.set_member_roles(pg_temp.v('org'), 'e1000000-0000-0000-0000-000000
 select pg_temp.sign_in(2);
 select results_eq($$ select full_name from public.outlet_staff(pg_temp.v('org')) order by 1 $$,
   $$ values ('Deepa Nair'), ('Lakshmi Pillai'), ('Ravi Shankar'), ('Vinod Thomas') $$, 'a manager sees the staff of their outlets only');
-select ok((select public.add_employee(pg_temp.v('beach'), 'New Cook', 'Cook', 'Kitchen', pg_temp_date.d, '98470 1') like 'E%' from (select current_date as d) pg_temp_date), 'and adds employees there');
+select ok((select public.add_employee(pg_temp.v('beach'), 'New Cook', (select id from public.job_roles where title = 'Cook'), pg_temp_date.d, '98470 1') like 'E%' from (select current_date as d) pg_temp_date), 'and adds employees there');
 select is((select count(*)::int from public.outlet_staff(pg_temp.v('org'))), 5, 'who then show in the list');
-select throws_ok($$ select public.add_employee(pg_temp.v('main'), 'X', null, null, current_date, null) $$, '42501', 'You can add employees only to your own outlets', 'not to other outlets');
-select throws_ok($$ select public.add_employee(pg_temp.v('other_outlet'), 'X', null, null, current_date, null) $$, '42501', null, 'or other organisations');
-select throws_like($$ select public.add_employee(pg_temp.v('beach'), ' ', null, null, current_date, null) $$, '%name%', 'a name is needed');
-select throws_like($$ select public.add_employee(pg_temp.v('beach'), 'X', null, null, null, null) $$, '%joining%', 'and a joining date');
+select throws_ok($$ select public.add_employee(pg_temp.v('main'), 'X', null, current_date, null) $$, '42501', 'You can add employees only to your own outlets', 'not to other outlets');
+select throws_ok($$ select public.add_employee(pg_temp.v('other_outlet'), 'X', null, current_date, null) $$, '42501', null, 'or other organisations');
+select throws_like($$ select public.add_employee(pg_temp.v('beach'), ' ', null, current_date, null) $$, '%name%', 'a name is needed');
+select throws_like($$ select public.add_employee(pg_temp.v('beach'), 'X', null, null, null) $$, '%joining%', 'and a joining date');
 select is((select count(*)::int from public.employees) + (select count(*)::int from public.employee_contracts) + (select count(*)::int from public.payslips)
         + (select count(*)::int from public.payroll_runs) + (select count(*)::int from public.chit_groups) + (select count(*)::int from public.parcel_bills), 0, 'no pay, payroll, chits or bills');
 select throws_ok($$ select public.create_payroll_run(pg_temp.v('org'), null, private_month.m) from (select date_trunc('month', current_date)::date as m) private_month $$, '42501', null, 'a manager can''t create a payroll');
@@ -50,7 +50,7 @@ select throws_ok($$ select public.approve_payroll_run(pg_temp.v('run')) $$, '425
 select throws_ok($$ select public.set_member_roles(pg_temp.v('org'), 'e1000000-0000-0000-0000-000000000002', '{owner}', '{}') $$, '42501', null, 'or change roles');
 
 select pg_temp.sign_in(3);
-select throws_ok($$ select public.add_employee(pg_temp.v('beach'), 'X', null, null, current_date, null) $$, '42501', null, 'a supervisor can''t add employees');
+select throws_ok($$ select public.add_employee(pg_temp.v('beach'), 'X', null, current_date, null) $$, '42501', null, 'a supervisor can''t add employees');
 select is((select count(*)::int from public.outlet_staff(pg_temp.v('org'))), 0, 'or see the list');
 
 select pg_temp.sign_in(1);
@@ -62,7 +62,7 @@ select lives_ok($$ select public.set_member_roles(pg_temp.v('org'), 'e1000000-00
 select throws_ok($$ select public.set_member_roles(pg_temp.v('org'), 'e1000000-0000-0000-0000-000000000002', '{payroll}', '{}') $$, 'P0001', 'Staff logins can only be managers, supervisors or front desk', 'but not payroll');
 update public.outlets set is_active = false where id = pg_temp.v('beach');
 select pg_temp.sign_in(2);
-select throws_like($$ select public.add_employee(pg_temp.v('beach'), 'X', null, null, current_date, null) $$, '%closed%', 'not to a closed outlet');
+select throws_like($$ select public.add_employee(pg_temp.v('beach'), 'X', null, current_date, null) $$, '%closed%', 'not to a closed outlet');
 select pg_temp.sign_in(4);
 select is((select count(*)::int from public.outlet_staff(pg_temp.v('org'))), 0, 'another organisation sees none of them');
 
