@@ -25,13 +25,62 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 |---|---|
 | `supabase/migrations/` | Database schema, rules engine and sample data |
 | `supabase/tests/database/` | pgTAP tests |
+| `supabase/functions/` | Edge Functions (`manage-users` creates and resets logins) |
 | `apps/web/` | The web app |
 
 ## How a payroll works
 
 1. **Salary structures** list the rules in order: earnings (Basic, DA, HRA, overtime, incentive, tips),
-   gross pay, deductions (Professional tax, advance recovery, staff meals) and net pay.
+   gross pay, deductions (Professional tax, advance recovery, parcel bill deductions) and net pay.
 2. **Employees** have a contract: a structure, monthly or daily pay, and amounts for the contract rules.
 3. A **payroll run** for a month creates a payslip for everyone with a contract. Enter unpaid days, overtime
    hours and the month's amounts, calculate, approve, then lock once salaries are paid.
 4. **Payslips** can be printed or saved as PDF; the run gives a salary register and a bank transfer file.
+5. **Team and employee logins**: the owner gives office staff a role (owner, payroll, front desk or supervisor)
+   in Settings > Team, and payroll staff can create a portal login for each employee (username like
+   `aasife-e0007`, 6-digit PIN). Everyone chooses a new password or PIN at first sign-in.
+
+## Android app
+
+The Android app (`com.pickurpixel.payroll`) is the web app in `apps/web`, packaged with Capacitor. It uses the
+payroll-dev project, so test it with test organisations only.
+
+### Install a test build
+
+1. Open a finished run of the `android` workflow under Actions and download `payroll-debug-apk`. You need to be
+   signed in to GitHub.
+2. Unzip it and open `app-debug.apk` on the phone. Allow installs from that app when Android asks.
+3. To install a newer test build, uninstall the old one first: each test build is signed with a different key.
+
+### Release to Google Play
+
+1. Create a Google Play developer account. An organisation account needs business verification and a D-U-N-S
+   number. A new personal account must run a closed test with at least 12 testers for 14 days in a row before the
+   app can go public.
+2. Create the upload key once and keep the file and its passwords somewhere safe, never in this repository:
+
+   ```bash
+   keytool -genkeypair -v -keystore payroll-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 payroll-upload.jks
+   ```
+
+3. Add these repository secrets: `ANDROID_KEYSTORE_BASE64` (the output of the `base64` command),
+   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`upload`) and `ANDROID_KEY_PASSWORD`.
+4. Push to `dev` or run the `android` workflow by hand. The signed `.aab` is in the run's `payroll-release-aab`
+   artifact.
+5. In Play Console, create the app, fill in the listing and the Data safety form, upload the `.aab` to closed
+   testing and invite the testers.
+
+The privacy policy address is `https://gokulbharathi04.github.io/Payroll/privacy.html`.
+
+Before the first upload to Google Play:
+
+- Data safety form: the app includes the office screens, so declare what they collect too. That is names, email
+  addresses, user IDs, phone numbers, bank details, government ID numbers, photos and ID card files. Data is
+  encrypted in transit, and there is no location, contacts or advertising data. Check the answers against Play's
+  current form.
+- Play's rules on account creation and privacy policies: the app offers "Create account" but has no way to delete an
+  account, and it doesn't link to the privacy policy. Check the current rules, then add both or hide account
+  creation in the app.
+- If CAPTCHA is on, allow the hostname `localhost` in Turnstile, because the app's pages run there.
+- In the app, CSV downloads and links in sign-up or password reset emails are untested. Use the website for those.

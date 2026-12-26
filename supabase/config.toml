@@ -21,3 +21,6 @@ additional_redirect_urls = ["http://localhost:5173"]
 [auth.email]
 enable_signup = true
 enable_confirmations = false
+
+[functions.manage-users]
+verify_jwt = true

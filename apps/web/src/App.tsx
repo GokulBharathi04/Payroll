@@ -3,8 +3,11 @@ import type { Session } from '@supabase/supabase-js';
 import { sb, run } from './lib/supabase';
 import { useRoute, Link } from './lib/router';
 import { OrgProvider, type OrgContextValue } from './lib/org';
-import type { Membership, Outlet } from './lib/types';
-import { Loading, ToastProvider, cx } from './components/ui';
+import type { EmployeeLink, MemberRow, Outlet } from './lib/types';
+import { ROLE_LABELS, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
+import { employeeMenu } from './lib/employee';
+import { Button, Loading, ToastProvider, cx } from './components/ui';
+import { loginGate, type LoginGate } from './lib/loginGate';
 import { stateName } from './lib/payroll';
 import AuthPage, { SetPasswordPage } from './pages/Auth';
 import Onboarding from './pages/Onboarding';
@@ -18,6 +21,10 @@ import RunPage from './pages/Run';
 import PayslipPage from './pages/Payslip';
 import Settings from './pages/Settings';
 import Uploads from './pages/Uploads';
+import Home from './pages/Home';
+import MyPayslips from './pages/MyPayslips';
+import MyPayslip from './pages/MyPayslip';
+import MyProfile from './pages/MyProfile';
 
 const ORG_KEY = 'payroll.org';
 const readOrgKey = () => { try { return localStorage.getItem(ORG_KEY); } catch { return null; } };
@@ -39,42 +46,84 @@ export default function App() {
   return (
     <ToastProvider>
       {session === undefined ? <Loading />
-        : session && recovering ? <SetPasswordPage onDone={() => { setRecovering(false); window.location.hash = '/'; }} />
-        : session ? <SignedIn session={session} />
+        : session && recovering ? <SetPasswordPage pinOnly={false} onDone={() => { setRecovering(false); window.location.hash = '/'; }} />
+        : session ? <ForcedChangeGate session={session} />
         : <AuthPage />}
     </ToastProvider>
   );
 }
 
+// Before any payroll screen: a temporary PIN or password has to be replaced first.
+function ForcedChangeGate({ session }: { session: Session }) {
+  const [gate, setGate] = useState<LoginGate | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    setGate(null);
+    void sb.rpc('my_login_state').then(res => { if (live) setGate(loginGate(res)); });
+    return () => { live = false; };
+  }, [session.user.id, attempt]);
+
+  if (gate === null) return <Loading />;
+  if (gate === 'check_failed') {
+    return (
+      <div className="flex min-h-full items-center justify-center px-4 py-10">
+        <div className="w-full max-w-sm rounded-lg border border-line bg-white p-5">
+          <p className="mb-4 text-sm">We couldn’t check your login. Check your connection and try again.</p>
+          <div className="flex gap-3">
+            <Button type="button" onClick={() => setAttempt(n => n + 1)}>Try again</Button>
+            <Button type="button" variant="secondary" onClick={() => { void sb.auth.signOut(); }}>Sign out</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (gate.mustChange) {
+    return <SetPasswordPage pinOnly={gate.pinOnly} onDone={() => setGate({ ...gate, mustChange: false })}
+      onSignOut={() => { void sb.auth.signOut(); }} />;
+  }
+  return <SignedIn session={session} />;
+}
+
 function SignedIn({ session }: { session: Session }) {
-  const [memberships, setMemberships] = useState<Membership[] | null>(null);
+  const [access, setAccess] = useState<OrgAccess[] | null>(null);
   const [outlets, setOutlets] = useState<Outlet[]>([]);
   const [orgId, setOrgId] = useState<string | null>(readOrgKey());
 
   const load = useCallback(async () => {
-    const ms = await run<Membership[]>(sb.from('organisation_members')
-      .select('organisation_id, role, organisations(id, name, state_code)')
-      .eq('user_id', session.user.id));
-    setMemberships(ms);
-    const current = ms.find(m => m.organisation_id === orgId) ?? ms[0];
+    const orgFields = 'organisations(id, name, state_code, login_code)';
+    const [members, links] = await Promise.all([
+      run<MemberRow[]>(sb.from('organisation_members')
+        .select(`organisation_id, role, ${orgFields}`)
+        .eq('user_id', session.user.id)),
+      run<EmployeeLink[]>(sb.from('employees')
+        .select(`id, organisation_id, employee_no, full_name, outlet_id, ${orgFields}`)
+        .eq('user_id', session.user.id)),
+    ]);
+    const list = groupAccess(members, links);
+    setAccess(list);
+    const current = list.find(a => a.org.id === orgId) ?? list[0];
     if (current) {
-      setOrgId(current.organisation_id);
-      const os = await run<Outlet[]>(sb.from('outlets').select('*').eq('organisation_id', current.organisation_id).order('name'));
+      setOrgId(current.org.id);
+      const os = await run<Outlet[]>(sb.from('outlets').select('*').eq('organisation_id', current.org.id).order('name'));
       setOutlets(os);
     }
   }, [session.user.id, orgId]);
 
   useEffect(() => { void load(); }, [load]);
 
-  if (memberships === null) return <Loading />;
-  const current = memberships.find(m => m.organisation_id === orgId) ?? memberships[0];
+  if (access === null) return <Loading />;
+  const current = access.find(a => a.org.id === orgId) ?? access[0];
   if (!current) return <Onboarding onCreated={id => { writeOrgKey(id); setOrgId(id); void load(); }} />;
 
   const value: OrgContextValue = {
+    userId: session.user.id,
     userEmail: session.user.email ?? '',
-    org: current.organisations,
-    role: current.role,
-    memberships,
+    org: current.org,
+    roles: current.roles,
+    employee: current.employee,
+    access,
     outlets,
     switchOrg: id => { writeOrgKey(id); setOrgId(id); },
     reloadOrg: load,
@@ -99,10 +148,17 @@ function Shell({ value }: { value: OrgContextValue }) {
   const route = useRoute();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [route.path]);
-  const [a, b] = route.segments;
+  const [a, b, c] = route.segments;
+  const office = canRunPayroll(value.roles);
+  const nav = office ? NAV : employeeMenu(value.roles, value.employee);
 
   let page: ReactNode;
-  if (value.role === 'manager') page = <NoAccess />;
+  if (!office) {
+    const me = value.employee;
+    if (me && a === 'my' && b === 'payslips') page = c ? <MyPayslip id={c} employee={me} /> : <MyPayslips employee={me} />;
+    else if (me && a === 'my' && b === 'profile') page = <MyProfile employee={me} />;
+    else page = <Home />;
+  }
   else if (!a) page = <Overview />;
   else if (a === 'employees') page = b ? <EmployeePage id={b} /> : <Employees />;
   else if (a === 'structures') page = b ? <StructurePage id={b} /> : <Structures />;
@@ -125,20 +181,20 @@ function Shell({ value }: { value: OrgContextValue }) {
           </button>
         </div>
         <nav className={cx('flex-col gap-0.5 px-2 pb-3 md:flex', menuOpen ? 'flex' : 'hidden')}>
-          {NAV.map(n => (
+          {nav.map(n => (
             <Link key={n.to} to={n.to}
               className={cx('rounded-md px-3 py-2 text-sm', n.match(route.path) ? 'bg-white/15 font-medium' : 'text-white/80 hover:bg-white/10')}>
               {n.label}
             </Link>
           ))}
           <div className="mt-4 border-t border-white/15 px-3 pt-3 text-xs text-white/60">
-            {value.memberships.length > 1 && (
+            {value.access.length > 1 && (
               <select className="mb-2 w-full rounded bg-navy-soft px-2 py-1 text-white" value={value.org.id} onChange={e => value.switchOrg(e.target.value)}>
-                {value.memberships.map(m => <option key={m.organisation_id} value={m.organisation_id}>{m.organisations.name}</option>)}
+                {value.access.map(x => <option key={x.org.id} value={x.org.id}>{x.org.name}</option>)}
               </select>
             )}
             <div className="truncate">{value.userEmail}</div>
-            <div>{stateName(value.org.state_code)} · {value.role}</div>
+            <div>{stateName(value.org.state_code)} · {value.roles.length ? value.roles.map(r => ROLE_LABELS[r]).join(', ') : 'Employee'}</div>
             <button type="button" className="mt-2 text-white/80 underline hover:text-white" onClick={() => sb.auth.signOut()}>Sign out</button>
           </div>
         </nav>
@@ -148,8 +204,4 @@ function Shell({ value }: { value: OrgContextValue }) {
       </main>
     </div>
   );
-}
-
-function NoAccess() {
-  return <p className="text-muted">Your role doesn’t include payroll. Ask the owner to give you payroll access.</p>;
 }

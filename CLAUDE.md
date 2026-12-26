@@ -49,25 +49,79 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   through `import_attendance`, advance recovery (`employee_no, amount, note` → input code `ADVANCE`) through
   `import_advances`. Each import saves every row or none; employees not in the file are left unchanged.
 
+## Employee access
+
+- An employee (`employees.user_id`) reads only their own payslips, and only while the run is approved or locked
+  (`private.my_payslip_ids()`): the lines with `on_payslip`, their worked days and their own photo. No access to
+  runs, inputs, contracts or structures, and no writes.
+- Their screens are `#/`, `#/my/payslips`, `#/my/payslips/<id>` and `#/my/profile`. The office and employee
+  payslip pages share `components/PayslipDocument.tsx`. Owners and payroll staff keep the office screens.
+
+## Android app
+
+- Capacitor 9 wraps the web build (`apps/web`, app id `com.pickurpixel.payroll`, no native plugins). It needs
+  Node 24. After a web build, run `npx cap sync android`.
+- `apps/web/android` is generated. Hand edits are only in `app/build.gradle` (version, signing),
+  `AndroidManifest.xml` (`allowBackup` off, so the session isn't backed up) and `MainActivity.java` (back button).
+- `android.yml` builds the debug APK on every change and, when the four `ANDROID_*` secrets exist, a signed release
+  bundle. Uploads to Google Play are by hand. Steps are in the README.
+
 ## Database rules (do not break these)
 
 - Every schema change is a NEW file in `supabase/migrations/` named `<UTC timestamp>_<snake_name>.sql`.
   Never edit a migration that has been applied.
+- Test site: `deploy-test.yml` publishes `apps/web` to GitHub Pages (https://gokulbharathi04.github.io/Payroll/)
+  on every push to `dev`, against payroll-dev. It's for testing in batches, not the live payroll. The repository
+  is public for this (Pages needs a paid plan for private repos): never commit secrets.
 - No GitHub deploy workflow yet (it needs the Supabase access token and database password as repository
   secrets). Until then migrations are applied to the dev project with the Supabase MCP `apply_migration`, and
   the file is renamed to the version it recorded (`list_migrations`) so `supabase db push` lines up later.
 - Every business table has `organisation_id` and RLS. Child tables reference parents through
-  `(id, organisation_id)`. Payroll data is visible only to the `owner` and `payroll` roles
-  (`private.payroll_organisation_ids()`); `manager` sees the organisation and outlets only.
+  `(id, organisation_id)`. Roles are `owner`, `payroll`, `front_desk`, `supervisor` and `device`, one
+  `organisation_members` row per role, so a person can hold several. Payroll data is visible only to `owner` and
+  `payroll` (`private.payroll_organisation_ids()`). Other roles see the organisation and outlets. A supervisor's
+  outlets are stored in `member_outlets`, but nothing limits access by them yet (that comes with phase 4).
+  Members see only their own membership rows; owners see all of them, list them with `team_logins` and change
+  them with `set_member_roles` (owner only). A staff login (linked to an employee) can only be `supervisor` or
+  `front_desk`, and can have every role taken off while keeping its employee login. A linked active employee
+  (`employees.user_id`) reads only their own employee row, their organisation and its outlets, and their own payslips (see Employee access).
+- Edge Functions are deployed with the Supabase MCP `deploy_edge_function`; secrets live in Supabase, never in
+  the repo.
 - Privileges are explicit: `anon` gets nothing; `authenticated` gets column-level grants. Runs, payslips,
   lines, contracts and versions are written only by functions (security definer, each checks
   `private.assert_payroll_access`).
 - Amounts are `numeric(14,2)` in rupees; rates `numeric(18,6)`.
 
+## Logins
+
+- Office logins use an email, or `<login_code>-<name>` (`organisations.login_code`, unique). Employees use
+  `<login_code>-<employee no>` (e.g. `aasife-e0007`) with a 6-digit PIN. Sign-in turns a plain username into
+  `<username>@payroll.local`. The login code can't change or be cleared while any staff login uses it (trigger
+  on `organisations`).
+- Only `manage-users` makes `@payroll.local` logins: it sets `app_metadata.created_by = 'manage-users'`, and a
+  deferred constraint trigger on `auth.users` refuses any other new `@payroll.local` row (deferred because GoTrue
+  writes `app_metadata` just after the insert, in the same transaction). Staff logins (`@payroll.local` or
+  linked to an employee) can't use `create_organisation`.
+- Everyone chooses a new password or PIN at first sign-in and after a reset: `private.pending_password_changes`,
+  read with `my_login_state()` and cleared by `mark_password_changed()`. This is enforced in the web app only;
+  the database doesn't block other calls before the change.
+- The `manage-users` Edge Function (`supabase/functions/manage-users/`) creates office and employee logins,
+  resets passwords and PINs, and removes access. When a removed login has no access left anywhere, the account
+  is deleted so its username or email can be used again; if the delete fails it is banned instead (and logged).
+  It reads `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from its environment and calls the service-role-only
+  `admin_*` functions. A login used by more than one organisation can't be reset from one of them.
+- Web: payroll screens show only for owner and payroll; other roles see Home, and employees also get Payslips and Profile. Owners
+  manage the team in Settings > Team; owner and payroll create employee logins on the employee page (Portal
+  login card). A Turnstile CAPTCHA shows when `VITE_TURNSTILE_SITE_KEY` is set (from the repository variable
+  `TURNSTILE_SITE_KEY` in `deploy-test.yml`; the secret key lives only in Supabase).
+
 ## Tests
 
 - pgTAP tests in `supabase/tests/database/*.test.sql`, run by `db-check.yml` with `supabase test db`.
   Add tests for every new rule, especially isolation between organisations.
+- Web unit tests: `npm test` (vitest) in `apps/web`, run by `web-check.yml`.
+- Edge Function tests: `deno test --config supabase/functions/manage-users/deno.json supabase/functions/manage-users/`,
+  run by `functions-check.yml`.
 
 ## Writing style for UI text
 

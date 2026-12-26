@@ -8,13 +8,15 @@ import type { Contract, Employee, Payslip, PayrollRun, Rule, Structure, Structur
 import { navigate } from '../lib/router';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, StatusBadge, useToast } from '../components/ui';
 import { EmployeeForm } from './EmployeeForm';
+import PortalLoginCard from './PortalLoginCard';
+import { canRunPayroll } from '../lib/access';
 import { idCardLabel, useFileUrl } from '../lib/files';
 
 type Slip = Pick<Payslip, 'id' | 'period_month' | 'paid_days' | 'month_days' | 'gross' | 'net_pay'> & { payroll_runs: Pick<PayrollRun, 'status'> };
 type StructureWithRules = Structure & { structure_versions: (StructureVersion & { salary_rules: Rule[] })[] };
 
 export default function EmployeePage({ id }: { id: string }) {
-  const { org, outlets } = useOrg();
+  const { org, outlets, roles } = useOrg();
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
@@ -102,6 +104,8 @@ export default function EmployeePage({ id }: { id: string }) {
             <div><dt className="text-xs text-muted">ID card</dt><dd className="font-medium"><IdCardLink emp={emp} /></dd></div>
           </dl>
         </Section>
+
+        {canRunPayroll(roles) && <PortalLoginCard employee={emp} onChanged={() => void reload()} />}
       </div>
 
       <Section title="Pay history" subtitle="A pay change starts a new contract; the old one ends the day before">

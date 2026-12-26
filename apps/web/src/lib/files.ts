@@ -3,7 +3,7 @@ import { sb } from './supabase';
 import type { IdCardType } from './types';
 
 // Employee photos and ID cards live in the private "employee-files" bucket at
-// <organisation_id>/<employee_id>/<kind>-<time>.<ext>. Only owner and payroll roles can read them.
+// <organisation_id>/<employee_id>/<kind>-<time>.<ext>. Owner and payroll roles can read them; employees can read their own photo.
 const BUCKET = 'employee-files';
 export const MAX_FILE_MB = 5;
 export const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
