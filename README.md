@@ -73,9 +73,14 @@ payroll-dev project, so test it with test organisations only.
 
 The privacy policy address is `https://gokulbharathi04.github.io/Payroll/privacy.html`.
 
-Data safety answers for this release (check them against Play's current form):
+Before the first upload to Google Play:
 
-- Collected: user IDs, for sign-in and account management. Required.
-- Encrypted in transit: yes. Shared with third parties: no.
-- Deletion: through the employer's payroll staff.
-- Not collected: location, photos, contacts, device identifiers.
+- Data safety form: the app includes the office screens, so declare what they collect too. That is names, email
+  addresses, user IDs, phone numbers, bank details, government ID numbers, photos and ID card files. Data is
+  encrypted in transit, and there is no location, contacts or advertising data. Check the answers against Play's
+  current form.
+- Play's rules on account creation and privacy policies: the app offers "Create account" but has no way to delete an
+  account, and it doesn't link to the privacy policy. Check the current rules, then add both or hide account
+  creation in the app.
+- If CAPTCHA is on, allow the hostname `localhost` in Turnstile, because the app's pages run there.
+- In the app, CSV downloads and links in sign-up or password reset emails are untested. Use the website for those.
