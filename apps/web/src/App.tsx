@@ -5,6 +5,7 @@ import { useRoute, Link } from './lib/router';
 import { OrgProvider, type OrgContextValue } from './lib/org';
 import type { EmployeeLink, MemberRow, Outlet } from './lib/types';
 import { ROLE_LABELS, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
+import { employeeMenu } from './lib/employee';
 import { Button, Loading, ToastProvider, cx } from './components/ui';
 import { loginGate, type LoginGate } from './lib/loginGate';
 import { stateName } from './lib/payroll';
@@ -21,6 +22,9 @@ import PayslipPage from './pages/Payslip';
 import Settings from './pages/Settings';
 import Uploads from './pages/Uploads';
 import Home from './pages/Home';
+import MyPayslips from './pages/MyPayslips';
+import MyPayslip from './pages/MyPayslip';
+import MyProfile from './pages/MyProfile';
 
 const ORG_KEY = 'payroll.org';
 const readOrgKey = () => { try { return localStorage.getItem(ORG_KEY); } catch { return null; } };
@@ -140,17 +144,21 @@ const NAV = [
   { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') },
 ];
 
-const HOME_NAV = [{ to: '/', label: 'Home', match: () => true }];
-
 function Shell({ value }: { value: OrgContextValue }) {
   const route = useRoute();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [route.path]);
-  const [a, b] = route.segments;
-  const nav = canRunPayroll(value.roles) ? NAV : HOME_NAV;
+  const [a, b, c] = route.segments;
+  const office = canRunPayroll(value.roles);
+  const nav = office ? NAV : employeeMenu(value.roles, value.employee);
 
   let page: ReactNode;
-  if (!canRunPayroll(value.roles)) page = <Home />;
+  if (!office) {
+    const me = value.employee;
+    if (me && a === 'my' && b === 'payslips') page = c ? <MyPayslip id={c} employee={me} /> : <MyPayslips employee={me} />;
+    else if (me && a === 'my' && b === 'profile') page = <MyProfile employee={me} />;
+    else page = <Home />;
+  }
   else if (!a) page = <Overview />;
   else if (a === 'employees') page = b ? <EmployeePage id={b} /> : <Employees />;
   else if (a === 'structures') page = b ? <StructurePage id={b} /> : <Structures />;
