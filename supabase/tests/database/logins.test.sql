@@ -170,7 +170,7 @@ select results_eq($$ select must_change_password, employee_login from public.my_
 select lives_ok($$ select public.mark_password_changed() $$, 'E changes PIN');
 select is((select must_change_password from public.my_login_state()), false, 'flag cleared');
 select is((select count(*)::int from public.employees), 1, 'E sees only own employee row');
-select is((select count(*)::int from public.payslips), 0, 'E sees no payslips yet');
+select is((select count(*)::int from public.payslips), 1, 'E sees only their own locked payslip');
 select is((select count(*)::int from public.organisations), 1, 'E sees own organisation');
 
 select is((select count(*)::int from public.employee_contracts), 0, 'E sees no contracts');
