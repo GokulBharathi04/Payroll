@@ -6,6 +6,7 @@ import { fmtMonth } from '../lib/payroll';
 import type { Employee, EmployeeLink, Payslip, PayslipLine, WorkedDay } from '../lib/types';
 import { Button, ErrorNote, Loading, PageHeader } from '../components/ui';
 import { PayslipDocument } from '../components/PayslipDocument';
+import { isNativeApp } from '../lib/platform';
 
 type Slip = Pick<Payslip, 'id' | 'period_month' | 'month_days' | 'paid_days' | 'gross' | 'total_deductions' | 'net_pay'>;
 type Data = { slip: Slip; person: Employee; lines: PayslipLine[]; worked: WorkedDay[] } | { slip: null };
@@ -41,7 +42,7 @@ export default function MyPayslip({ id, employee }: { id: string; employee: Empl
     <>
       <div className="print:hidden">
         <PageHeader back={{ to: '/my/payslips', label: 'Payslips' }} title={`Payslip for ${fmtMonth(slip.period_month)}`}
-          actions={<Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>} />
+          actions={!isNativeApp() && <Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>} />
       </div>
       <PayslipDocument orgName={org.name} outletName={outletName(outlets, person.outlet_id)}
         employee={person} slip={slip} lines={lines} worked={worked} />

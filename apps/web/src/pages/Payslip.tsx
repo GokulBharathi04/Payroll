@@ -7,6 +7,7 @@ import { fmtMonth } from '../lib/payroll';
 import type { Employee, Payslip, PayslipLine, PayrollRun, WorkedDay } from '../lib/types';
 import { Button, ErrorNote, Loading, PageHeader, StatusBadge } from '../components/ui';
 import { PayslipDocument } from '../components/PayslipDocument';
+import { isNativeApp } from '../lib/platform';
 
 type Data = {
   slip: Payslip & { employees: Employee; payroll_runs: PayrollRun };
@@ -39,7 +40,7 @@ export default function PayslipPage({ id }: { id: string }) {
       <div className="print:hidden">
         <PageHeader back={{ to: `/payroll/${slip.run_id}`, label: `Payroll for ${fmtMonth(slip.period_month)}` }}
           title={e.full_name} subtitle={<span className="inline-flex items-center gap-2">Payslip for {fmtMonth(slip.period_month)} <StatusBadge status={runRow.status} /></span>}
-          actions={<Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>} />
+          actions={!isNativeApp() && <Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>} />
         {runRow.status === 'draft' && (
           <div className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">Attendance or amounts changed after this was worked out. Calculate the payroll again.</div>
         )}

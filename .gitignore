@@ -9,6 +9,10 @@ build/
 .env.*
 !.env.example
 
+# Android signing keys (never commit these)
+*.jks
+*.keystore
+
 # Supabase CLI local state
 supabase/.temp/
 supabase/.branches/
