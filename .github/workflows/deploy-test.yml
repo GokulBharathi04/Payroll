@@ -4,6 +4,9 @@ name: deploy-test
 # that changes the app goes live at https://gokulbharathi04.github.io/Payroll/.
 # It uses the payroll-dev Supabase project (the fallback in src/lib/supabase.ts).
 # This is a test site, not the live payroll.
+#
+# The base version (before team logins, commit 8d29b11) is published beside it at /Payroll/base/,
+# on the same payroll-dev database. If it can't be built, the test site is still published.
 
 on:
   push:
@@ -36,6 +39,18 @@ jobs:
       - run: npm run build
         env:
           VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: 8d29b1112932a7871c8456952c61818004dc0bea
+          path: base
+      - name: Build the base version
+        continue-on-error: true
+        working-directory: base/apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          cp -r dist "$GITHUB_WORKSPACE/apps/web/dist/base"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/dist

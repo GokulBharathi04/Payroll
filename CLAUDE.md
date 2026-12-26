@@ -73,6 +73,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - Test site: `deploy-test.yml` publishes `apps/web` to GitHub Pages (https://gokulbharathi04.github.io/Payroll/)
   on every push to `dev`, against payroll-dev. It's for testing in batches, not the live payroll. The repository
   is public for this (Pages needs a paid plan for private repos): never commit secrets.
+  The base version (commit 8d29b11, before team logins) is published beside it at `/Payroll/base/`, on the same data.
 - No GitHub deploy workflow yet (it needs the Supabase access token and database password as repository
   secrets). Until then migrations are applied to the dev project with the Supabase MCP `apply_migration`, and
   the file is renamed to the version it recorded (`list_migrations`) so `supabase db push` lines up later.
