@@ -39,3 +39,43 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 5. **Team and employee logins**: the owner gives office staff a role (owner, payroll, front desk or supervisor)
    in Settings > Team, and payroll staff can create a portal login for each employee (username like
    `aasife-e0007`, 6-digit PIN). Everyone chooses a new password or PIN at first sign-in.
+
+## Android app
+
+The Android app (`com.pickurpixel.payroll`) is the web app in `apps/web`, packaged with Capacitor. It uses the
+payroll-dev project, so test it with test organisations only.
+
+### Install a test build
+
+1. Open a finished run of the `android` workflow under Actions and download `payroll-debug-apk`. You need to be
+   signed in to GitHub.
+2. Unzip it and open `app-debug.apk` on the phone. Allow installs from that app when Android asks.
+3. To install a newer test build, uninstall the old one first: each test build is signed with a different key.
+
+### Release to Google Play
+
+1. Create a Google Play developer account. An organisation account needs business verification and a D-U-N-S
+   number. A new personal account must run a closed test with at least 12 testers for 14 days in a row before the
+   app can go public.
+2. Create the upload key once and keep the file and its passwords somewhere safe, never in this repository:
+
+   ```bash
+   keytool -genkeypair -v -keystore payroll-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 payroll-upload.jks
+   ```
+
+3. Add these repository secrets: `ANDROID_KEYSTORE_BASE64` (the output of the `base64` command),
+   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`upload`) and `ANDROID_KEY_PASSWORD`.
+4. Push to `dev` or run the `android` workflow by hand. The signed `.aab` is in the run's `payroll-release-aab`
+   artifact.
+5. In Play Console, create the app, fill in the listing and the Data safety form, upload the `.aab` to closed
+   testing and invite the testers.
+
+The privacy policy address is `https://gokulbharathi04.github.io/Payroll/privacy.html`.
+
+Data safety answers for this release (check them against Play's current form):
+
+- Collected: user IDs, for sign-in and account management. Required.
+- Encrypted in transit: yes. Shared with third parties: no.
+- Deletion: through the employer's payroll staff.
+- Not collected: location, photos, contacts, device identifiers.

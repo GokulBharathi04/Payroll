@@ -49,6 +49,23 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   through `import_attendance`, advance recovery (`employee_no, amount, note` → input code `ADVANCE`) through
   `import_advances`. Each import saves every row or none; employees not in the file are left unchanged.
 
+## Employee access
+
+- An employee (`employees.user_id`) reads only their own payslips, and only while the run is approved or locked
+  (`private.my_payslip_ids()`): the lines with `on_payslip`, their worked days and their own photo. No access to
+  runs, inputs, contracts or structures, and no writes.
+- Their screens are `#/`, `#/my/payslips`, `#/my/payslips/<id>` and `#/my/profile`. The office and employee
+  payslip pages share `components/PayslipDocument.tsx`. Owners and payroll staff keep the office screens.
+
+## Android app
+
+- Capacitor 9 wraps the web build (`apps/web`, app id `com.pickurpixel.payroll`, no native plugins). It needs
+  Node 24. After a web build, run `npx cap sync android`.
+- `apps/web/android` is generated. Hand edits are only in `app/build.gradle` (version, signing),
+  `AndroidManifest.xml` (`allowBackup` off, so the session isn't backed up) and `MainActivity.java` (back button).
+- `android.yml` builds the debug APK on every change and, when the four `ANDROID_*` secrets exist, a signed release
+  bundle. Uploads to Google Play are by hand. Steps are in the README.
+
 ## Database rules (do not break these)
 
 - Every schema change is a NEW file in `supabase/migrations/` named `<UTC timestamp>_<snake_name>.sql`.
