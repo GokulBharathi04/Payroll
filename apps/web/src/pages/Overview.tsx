@@ -18,12 +18,13 @@ export default function Overview() {
   const { busy, error: actError, act } = useAction();
 
   const { data, error, loading, reload } = useLoad(async () => {
-    const [employees, runs] = await Promise.all([
+    const [employees, runs, months] = await Promise.all([
       run<Pick<Employee, 'id' | 'outlet_id' | 'is_active'>[]>(sb.from('employees').select('id, outlet_id, is_active').eq('organisation_id', org.id)),
       run<RunWithSlips[]>(sb.from('payroll_runs').select('*, payslips(gross, net_pay, total_deductions)')
         .eq('organisation_id', org.id).order('period_month', { ascending: false }).limit(6)),
+      run<{ period_month: string }[]>(sb.from('payroll_runs').select('period_month').eq('organisation_id', org.id).order('period_month', { ascending: false }).limit(500)),
     ]);
-    return { employees, runs };
+    return { employees, runs, months: Array.from(new Set(months.map(m => m.period_month))) };
   }, [org.id]);
 
   const loadSample = () => act(async () => {
@@ -91,7 +92,7 @@ export default function Overview() {
         </Section>
       )}
 
-      {data.runs.length > 0 && <LabourCost key={data.runs[0].id} months={Array.from(new Set(data.runs.map(r => r.period_month)))} />}
+      {data.runs.length > 0 && <LabourCost key={data.runs[0].id} months={data.months} />}
 
       <Notice>{PF_ESI_NOTE}</Notice>
     </>
@@ -102,8 +103,10 @@ export default function Overview() {
 function LabourCost({ months }: { months: string[] }) {
   const { org, outlets } = useOrg();
   const [month, setMonth] = useState(months[0]);
-  const { data, error } = useLoad(() =>
-    run<OutletCost[]>(sb.rpc('labour_cost_by_outlet', { p_organisation_id: org.id, p_month: month })), [org.id, month]);
+  const { data: loaded, error } = useLoad(async () => ({
+    month, rows: await run<OutletCost[]>(sb.rpc('labour_cost_by_outlet', { p_organisation_id: org.id, p_month: month })),
+  }), [org.id, month]);
+  const data = loaded?.month === month ? loaded.rows : null;   // never one month's costs under another
   const rows = [...(data ?? [])].sort((a, b) => toNum(b.employer_cost) - toNum(a.employer_cost));
   const total = (k: 'payslips' | 'gross' | 'employer_cost') => rows.reduce((s, r) => s + toNum(r[k]), 0);
   return (

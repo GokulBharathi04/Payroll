@@ -70,16 +70,16 @@ export function EmployeeForm({ open, onClose, onSaved, employee }: {
     if (!f.outlet_id) throw new Error('Choose an outlet');
     const common = {
       full_name: f.full_name.trim(), job_role_id: f.job_role_id || null,
-      state_code: f.state_code, date_of_joining: f.date_of_joining, phone: opt(f.phone), pan: opt(f.pan.toUpperCase()),
+      date_of_joining: f.date_of_joining, phone: opt(f.phone), pan: opt(f.pan.toUpperCase()),
       uan: opt(f.uan), esi_no: opt(f.esi_no), bank_account: opt(f.bank_account), ifsc: opt(f.ifsc.toUpperCase()),
       id_card_type: f.id_card_type || null,
     };
     if (employee) {
-      await run(sb.from('employees').update({ ...common, date_of_leaving: opt(f.date_of_leaving), is_active: f.is_active }).eq('id', employee.id));
+      await run(sb.from('employees').update({ ...common, ...(f.state_code !== employee.state_code && { state_code: f.state_code }), date_of_leaving: opt(f.date_of_leaving), is_active: f.is_active }).eq('id', employee.id));
       await saveFiles(employee.id, employee);
       onSaved(employee.id);
     } else {
-      const row = await run<{ id: string }>(sb.from('employees').insert({ ...common, outlet_id: f.outlet_id, organisation_id: org.id }).select('id').single());
+      const row = await run<{ id: string }>(sb.from('employees').insert({ ...common, outlet_id: f.outlet_id, state_code: f.state_code, organisation_id: org.id }).select('id').single());
       await saveFiles(row.id, null);
       onSaved(row.id);
     }

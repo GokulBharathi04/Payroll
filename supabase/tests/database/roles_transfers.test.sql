@@ -242,10 +242,42 @@ select throws_like($$ select public.cancel_transfer((select id from public.emplo
 select throws_like($$ select public.end_assignment(pg_temp.v('visit'), pg_temp.d(-1, 26)) $$, '%already approved%', 'and ending a visit in it');
 select lives_ok($$ select public.end_assignment(pg_temp.v('visit'), pg_temp.d(0, 2)) $$, 'but later days can still change');
 
--- Employees aren't told they are helping out at what is now their home outlet
+-- Employees are told where they work until the move, but not that they help out at their own home outlet
 select public.reassign_employee(pg_temp.v('arun'), pg_temp.v('beach'), pg_temp.d(0, 28), pg_temp.d(1, 3), null);
 select pg_temp.sign_in(3);
-select is((select count(*)::int from public.my_outlet_moves() where outlet_id = pg_temp.v('beach')), 1, 'only the move home shows');
+select is((select count(*)::int from public.my_outlet_moves() where outlet_id = pg_temp.v('beach')), 2, 'days at an outlet before moving there show');
+select pg_temp.sign_in(1);
+select public.cancel_transfer((select id from public.employee_assignments where employee_id = pg_temp.v('arun') and kind = 'home' and effective_to is null));
+select public.transfer_employee(pg_temp.v('arun'), pg_temp.v('beach'), pg_temp.d(0, 25), null);
+select pg_temp.sign_in(3);
+select is((select count(*)::int from public.my_outlet_moves() where outlet_id = pg_temp.v('beach')), 1, 'but not once it is already home');
+
+-- Someone who leaves before their transfer never moves
+select pg_temp.sign_in(1);
+select public.transfer_employee(pg_temp.v('arun'), pg_temp.v('chennai'), pg_temp.d(0, 26), null);
+update public.employees set date_of_leaving = pg_temp.d(0, 12), is_active = false where id = pg_temp.v('arun');
+reset role;
+create or replace function private.today_in_india() returns date language sql stable set search_path = '' as $$
+  select (date_trunc('month', now() at time zone 'Asia/Kolkata'))::date + 27 $$;
+select private.apply_due_transfers();
+select is((select outlet_id from public.employees where id = pg_temp.v('arun')), pg_temp.v('main'), 'someone who left stays at their last outlet');
+create or replace function private.today_in_india() returns date language sql stable set search_path = '' as $$
+  select (date_trunc('month', now() at time zone 'Asia/Kolkata'))::date + 9 $$;
+set local role authenticated;
+
+-- Moved to an outlet whose payroll is already closed, before their old outlet's was made: in nobody's payroll
+select set_config('test.beach_run', public.create_payroll_run(pg_temp.v('org'), pg_temp.v('beach'), pg_temp.d(0, 1))::text, true);
+select is((select count(*)::int from public.payroll_run_missing(pg_temp.v('beach_run'))), 0, 'nobody is missing, and outlets without a payroll yet aren''t listed');
+select public.approve_payroll_run(pg_temp.v('beach_run'));
+select public.transfer_employee((select id from public.employees where full_name = 'Fathima Rahman'), pg_temp.v('beach'), pg_temp.d(0, 5), null);
+select set_config('test.main_run', public.create_payroll_run(pg_temp.v('org'), pg_temp.v('main'), pg_temp.d(0, 1))::text, true);
+select results_eq($$ select full_name, outlet_id from public.payroll_run_missing(pg_temp.v('main_run')) $$, $$ values ('Fathima Rahman', pg_temp.v('beach')) $$, 'someone left out of every payroll is listed');
+select is((select count(*)::int from public.payroll_run_missing(pg_temp.v('beach_run'))), 1, 'on each payroll of the month');
+select public.reopen_payroll_run(pg_temp.v('beach_run'));
+select is(public.refresh_payroll_run(pg_temp.v('beach_run')), 1, 'adding new employees picks them up');
+select is((select count(*)::int from public.payroll_run_missing(pg_temp.v('main_run'))), 0, 'and the list is empty again');
+select pg_temp.sign_in(2);
+select throws_ok($$ select public.payroll_run_missing(pg_temp.v('main_run')) $$, '42501', null, 'a manager can''t see it');
 
 select pg_temp.sign_in(1);
 update public.job_roles set is_active = false where title = 'Captain';

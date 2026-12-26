@@ -79,6 +79,8 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   transfers (pg_cron, 00:05 India time). For a given date use `private.home_outlet_on`.
 - `payslips.outlet_id` is the home outlet on the last day of the month (or the leaving date), or the run's outlet for a
   payroll of one outlet. `labour_cost_by_outlet` adds up by it; phase 4 will split it by days worked.
+- `payroll_run_missing` lists people with pay but no payslip although a payroll covers their outlet (they moved in or were
+  added after it was made); the run page warns about them.
 - `outlet_staff` lists people helping out too (`visiting_until`). Employees see their coming moves without the reason
   through `my_outlet_moves`.
 

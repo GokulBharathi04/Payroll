@@ -25,6 +25,8 @@
 5. A transfer sets the employee's state of work to the new outlet's state.
 6. Attendance comes in phase 4, so for now all of a payslip's cost goes to its outlet, as the spec says. `default_shift_id` also waits for phase 4.
 7. Employees see their own moves without the reason, through `my_outlet_moves()`.
+8. (added after review) A transfer into an outlet whose payroll is already closed can leave someone in no payroll, so
+   `payroll_run_missing(p_run_id)` lists them and the run page warns.
 
 ## Review Focus
 

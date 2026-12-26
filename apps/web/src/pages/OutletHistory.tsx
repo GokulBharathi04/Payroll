@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { sb, run } from '../lib/supabase';
 import { useLoad, useAction } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
-import { addDays, fmtDate, isoDay } from '../lib/format';
+import { addDays, fmtDate, todayInIndia } from '../lib/format';
 import { assignmentState, canCancelTransfer, type Assignment } from '../lib/assignments';
 import type { Employee } from '../lib/types';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, Section, Select, useToast } from '../components/ui';
@@ -15,8 +15,9 @@ export default function OutletHistory({ employee, onChanged }: { employee: Emplo
   const toast = useToast();
   const [action, setAction] = useState<Action | null>(null);
   const { data, error, reload } = useLoad(() =>
-    run<Assignment[]>(sb.from('employee_assignments').select('*').eq('employee_id', employee.id).order('effective_from', { ascending: false })), [employee.id]);
-  const today = isoDay();
+    run<Assignment[]>(sb.from('employee_assignments').select('*').eq('employee_id', employee.id).order('effective_from', { ascending: false })),
+    [employee.id, employee.date_of_joining]);
+  const today = todayInIndia();
   const done = (msg: string) => async () => { setAction(null); await Promise.all([reload(), onChanged()]); toast(msg); };
   const status = (a: Assignment) => {
     const s = assignmentState(a, today);
@@ -57,7 +58,7 @@ export default function OutletHistory({ employee, onChanged }: { employee: Emplo
 function MoveModal({ temporary, employee, onClose, onSaved }: { temporary: boolean; employee: Employee; onClose: () => void; onSaved: () => Promise<void> }) {
   const { outlets } = useOrg();
   const [outlet, setOutlet] = useState('');
-  const [from, setFrom] = useState(isoDay());
+  const [from, setFrom] = useState(todayInIndia());
   const [to, setTo] = useState('');
   const [reason, setReason] = useState('');
   const { busy, error, act } = useAction();
@@ -106,8 +107,8 @@ function CancelModal({ a, onClose, onSaved }: { a: Assignment; onClose: () => vo
 
 function EndModal({ a, onClose, onSaved }: { a: Assignment; onClose: () => void; onSaved: () => Promise<void> }) {
   const { outlets } = useOrg();
-  const future = assignmentState(a, isoDay()) === 'future';
-  const [on, setOn] = useState(isoDay());
+  const future = assignmentState(a, todayInIndia()) === 'future';
+  const [on, setOn] = useState(todayInIndia());
   const { busy, error, act } = useAction();
   const save = () => act(async () => {
     await run(sb.rpc('end_assignment', { p_assignment_id: a.id, p_on: future ? addDays(a.effective_from, -1) : on || null }));

@@ -158,7 +158,7 @@ returns void language plpgsql security definer set search_path = '' as $$
 begin
   update public.employees e set outlet_id = o.id, state_code = o.state_code
   from public.outlets o
-  where e.id = p_employee_id and o.id = private.home_outlet_on(p_employee_id, private.today_in_india()) and o.id <> e.outlet_id;
+  where e.id = p_employee_id and o.id = private.home_outlet_on(e.id, least(private.today_in_india(), e.date_of_leaving)) and o.id <> e.outlet_id;
   update public.payslips p set outlet_id = x.outlet_id
   from (select s.id, private.home_outlet_on(e.id, least(private.month_end(s.period_month), e.date_of_leaving)) as outlet_id
         from public.payslips s join public.employees e on e.id = s.employee_id join public.payroll_runs r on r.id = s.run_id
@@ -195,7 +195,7 @@ create function private.apply_due_transfers()
 returns void language plpgsql security definer set search_path = '' as $$
 declare e record;
 begin
-  for e in select x.id from public.employees x where x.outlet_id <> private.home_outlet_on(x.id, private.today_in_india()) loop
+  for e in select x.id from public.employees x where x.outlet_id <> private.home_outlet_on(x.id, least(private.today_in_india(), x.date_of_leaving)) loop
     perform private.refresh_outlet(e.id);
   end loop;
 end $$;
@@ -256,6 +256,35 @@ begin
   return v_count;
 end $$;
 
+-- People with pay set for the month but no payslip in any payroll, though a payroll covering their outlet exists.
+-- It happens when someone is added, or moves in, after that payroll was made.
+create function public.payroll_run_missing(p_run_id uuid)
+returns table (employee_id uuid, employee_no text, full_name text, outlet_id uuid)
+language plpgsql stable security definer set search_path = '' as $$
+#variable_conflict use_column
+declare
+  v_run public.payroll_runs;
+  v_end date;
+begin
+  select * into v_run from public.payroll_runs where id = p_run_id;
+  if not found then raise exception 'Payroll not found'; end if;
+  perform private.assert_payroll_access(v_run.organisation_id);
+  v_end := private.month_end(v_run.period_month);
+  return query
+  select e.id, e.employee_no, e.full_name, h.outlet_id
+  from public.employees e
+  cross join lateral (select private.home_outlet_on(e.id, least(v_end, e.date_of_leaving)) as outlet_id) h
+  where e.organisation_id = v_run.organisation_id and e.date_of_joining <= v_end
+    and (e.date_of_leaving is null or e.date_of_leaving >= v_run.period_month)
+    and (e.is_active or e.date_of_leaving is not null)
+    and exists (select 1 from public.employee_contracts c where c.employee_id = e.id and c.effective_from <= v_end
+                and (c.effective_to is null or c.effective_to >= v_run.period_month))
+    and not exists (select 1 from public.payslips p where p.employee_id = e.id and p.period_month = v_run.period_month)
+    and exists (select 1 from public.payroll_runs r where r.organisation_id = e.organisation_id and r.period_month = v_run.period_month
+                and (r.outlet_id is null or r.outlet_id = h.outlet_id))
+  order by e.employee_no;
+end $$;
+
 -- ---------------------------------------------------------------------------
 -- Moving people (owner and payroll)
 -- ---------------------------------------------------------------------------
@@ -280,9 +309,13 @@ end $$;
 
 -- An approved payslip's outlet is final, so nothing about that month can move any more.
 create function private.check_move_month(p_employee_id uuid, p_from date)
-returns void language plpgsql stable security definer set search_path = '' as $$
+returns void language plpgsql security definer set search_path = '' as $$
 declare v_month date;
 begin
+  -- Nobody approves these payrolls until the move is finished.
+  perform 1 from public.payroll_runs r
+  where r.id in (select p.run_id from public.payslips p where p.employee_id = p_employee_id and private.month_end(p.period_month) >= p_from)
+  order by r.id for share;
   select max(p.period_month) into v_month
   from public.payslips p join public.payroll_runs r on r.id = p.run_id
   where p.employee_id = p_employee_id and private.month_end(p.period_month) >= p_from and r.status in ('approved', 'locked');
@@ -387,7 +420,7 @@ language sql stable security definer set search_path = '' as $$
   from public.employee_assignments a
   where a.employee_id in (select private.my_employee_ids())
     and case a.kind when 'home' then a.effective_from > private.today_in_india()
-        else a.effective_to >= private.today_in_india() and a.outlet_id <> private.home_outlet_on(a.employee_id, a.effective_to) end
+        else a.effective_to >= private.today_in_india() and a.outlet_id <> private.home_outlet_on(a.employee_id, greatest(a.effective_from, private.today_in_india())) end
   order by a.effective_from;
 $$;
 
@@ -498,12 +531,12 @@ from public, anon, authenticated;
 revoke execute on function
   public.transfer_employee(uuid, uuid, date, text), public.cancel_transfer(uuid),
   public.reassign_employee(uuid, uuid, date, date, text), public.end_assignment(uuid, date), public.my_outlet_moves(),
-  public.labour_cost_by_outlet(uuid, date), public.outlet_staff(uuid), public.add_employee(uuid, text, uuid, date, text),
+  public.labour_cost_by_outlet(uuid, date), public.payroll_run_missing(uuid), public.outlet_staff(uuid), public.add_employee(uuid, text, uuid, date, text),
   public.load_sample_data(uuid)
 from public, anon;
 grant execute on function
   public.transfer_employee(uuid, uuid, date, text), public.cancel_transfer(uuid),
   public.reassign_employee(uuid, uuid, date, date, text), public.end_assignment(uuid, date), public.my_outlet_moves(),
-  public.labour_cost_by_outlet(uuid, date), public.outlet_staff(uuid), public.add_employee(uuid, text, uuid, date, text),
+  public.labour_cost_by_outlet(uuid, date), public.payroll_run_missing(uuid), public.outlet_staff(uuid), public.add_employee(uuid, text, uuid, date, text),
   public.load_sample_data(uuid)
 to authenticated;

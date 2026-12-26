@@ -9,6 +9,7 @@ import type { Employee, Payslip, PayslipInput, PayslipLine, PayrollRun, Rule, Wo
 import { Link, navigate } from '../lib/router';
 import { Button, ErrorNote, Field, Loading, Modal, Notice, PageHeader, Stat, StatusBadge, useToast } from '../components/ui';
 
+type Missing = { employee_id: string; full_name: string; outlet_id: string };
 type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'bank_account' | 'ifsc'> };
 type InputDef = { code: string; name: string; hint?: string };
 type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'switched_off' | 'no_parcel_rule' | 'no_chit_rule'; amount: number };
@@ -36,15 +37,16 @@ export default function RunPage({ id }: { id: string }) {
     slips.sort((a, b) => a.employees.employee_no.localeCompare(b.employees.employee_no));
     const ids = slips.map(s => s.id);
     const versionIds = Array.from(new Set(slips.map(s => s.version_id)));
-    const [worked, inputs, rules, lines, warnings, settings] = await Promise.all([
+    const [worked, inputs, rules, lines, warnings, missing, settings] = await Promise.all([
       ids.length ? run<WorkedDay[]>(sb.from('payslip_worked_days').select('*').in('payslip_id', ids)) : Promise.resolve([]),
       ids.length ? run<PayslipInput[]>(sb.from('payslip_inputs').select('*').in('payslip_id', ids)) : Promise.resolve([]),
       versionIds.length ? run<Rule[]>(sb.from('salary_rules').select('*').in('version_id', versionIds).order('sequence')) : Promise.resolve([]),
       ids.length ? run<PayslipLine[]>(sb.from('payslip_lines').select('*').in('payslip_id', ids)) : Promise.resolve([]),
       run<Warning[]>(sb.rpc('payroll_run_warnings', { p_run_id: id })),
+      run<Missing[]>(sb.rpc('payroll_run_missing', { p_run_id: id })),
       run<OrgSettings>(sb.from('organisation_settings').select('*').eq('organisation_id', org.id).single()),
     ]);
-    return { run: runRow, slips, worked, inputs, rules, lines, warnings, settings };
+    return { run: runRow, slips, worked, inputs, rules, lines, warnings, missing, settings };
   }, [id, org.id]);
 
   // Amounts typed in each month, per salary structure version. Deductions the organisation has switched off are left out.
@@ -141,6 +143,12 @@ export default function RunPage({ id }: { id: string }) {
       </div>
 
       <Warnings rows={data.warnings} slips={data.slips} />
+      {data.missing.length > 0 && (
+        <div className="mb-4"><Notice tone="warn">
+          Not in any payroll for {fmtMonth(r.period_month)}: {data.missing.map(m => `${m.full_name} (${outletName(outlets, m.outlet_id)})`).join(', ')}.
+          Open the payroll for that outlet and use “Add new employees”. If it is approved, reopen it first; if it is locked, pay them next month as arrears.
+        </Notice></div>
+      )}
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted">{PF_ESI_NOTE}</p>

@@ -56,7 +56,11 @@ function RoleModal({ role, structures, onClose, onSaved }: { role: Row | null; s
       responsibilities: f.responsibilities.trim() || null, default_structure_id: f.structure || null,
     };
     try {
-      if (role) await run(sb.from('job_roles').update({ ...row, is_active: active }).eq('id', role.id));
+      if (role) {
+        // Only what changed here, so an older open form doesn't undo someone else's rename.
+        const changed = Object.fromEntries(Object.entries({ ...row, is_active: active }).filter(([k, v]) => role[k as keyof JobRole] !== v));
+        if (Object.keys(changed).length) await run(sb.from('job_roles').update(changed).eq('id', role.id));
+      }
       else await run(sb.from('job_roles').insert({ ...row, organisation_id: org.id }));
     } catch (e) {
       if ((e as { code?: string }).code === '23505') throw new Error('There is already a job role with this title');
