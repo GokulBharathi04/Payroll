@@ -61,3 +61,9 @@ wins where the two differ.
 - **Fixed access per role (picked):** as described in the request, enforced by the database.
 - **Tick boxes per role in Settings:** more flexible, but every screen and rule would need checking against settings that can
   be combined in unsafe ways, such as a manager who sees salaries.
+
+## Added after code review (26 Dec 2026)
+
+- Pixie chose: a payroll from an older month that was never approved can be deleted. It could otherwise block later months.
+- From the 16th, last month's payroll says corrections go into this month's payroll as arrears, because it won't open again.
+- Reopening a payroll takes it back to draft, so it is calculated again before it is approved.

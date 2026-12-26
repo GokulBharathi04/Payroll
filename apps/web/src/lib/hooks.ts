@@ -39,7 +39,8 @@ export function useAction() {
   return { busy, error, setError, act };
 }
 
-// The months payroll can be changed for today, by the server's date. Null until it is known.
-export function usePayrollWindow(): PayrollWindow | null {
-  return useLoad(() => run<PayrollWindow>(sb.rpc('payroll_window').single()), []).data;
+// The months payroll can be changed for today, by the server's date. `win` is null until it is known.
+export function usePayrollWindow() {
+  const { data: win, error: winError } = useLoad(() => run<PayrollWindow>(sb.rpc('payroll_window').single()), []);
+  return { win, winError };
 }

@@ -1,4 +1,4 @@
-import type { Rule, WageTreatment } from './types';
+import type { PayrollRun, Rule, WageTreatment } from './types';
 import { fmtDate, humanize } from './format';
 import { fmtMonth } from './payroll';
 
@@ -52,8 +52,16 @@ export type PayrollWindow = { is_open: boolean; first_month: string; last_month:
 
 export const canChangeMonth = (w: PayrollWindow, month: string) => w.is_open && month >= w.first_month && month <= w.last_month;
 
+// Besides the open months, a payroll left over from an older month can be deleted if it was never approved.
+export const canDeleteRun = (w: PayrollWindow, r: Pick<PayrollRun, 'period_month' | 'status' | 'approved_at'>) =>
+  (r.status === 'draft' || r.status === 'calculated')
+  && (canChangeMonth(w, r.period_month) || (r.period_month < w.first_month && r.approved_at === null));
+
 export function windowNotice(w: PayrollWindow, month?: string): string {
   if (month && month < w.first_month) return `${fmtMonth(month)} is too old to change. It can still be calculated, approved and locked.`;
+  if (!w.is_open && month === w.first_month) {
+    return `${fmtMonth(month)} could be changed until ${fmtDate(w.closes_on)}. Put corrections in the ${fmtMonth(w.last_month)} payroll as arrears; it opens on ${fmtDate(w.next_open)}.`;
+  }
   if (!w.is_open) return `Payroll can be added or changed only from the 1st to the 15th. It opens again on ${fmtDate(w.next_open)}.`;
   return `${fmtMonth(w.first_month)} and ${fmtMonth(w.last_month)} can be changed until ${fmtDate(w.closes_on)}.`;
 }

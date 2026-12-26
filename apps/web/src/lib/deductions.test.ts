@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { deductionLabel, itemsFor, treatmentOf, windowNotice, type LineItem } from './deductions';
+import { canDeleteRun, deductionLabel, itemsFor, treatmentOf, windowNotice, type LineItem } from './deductions';
 
 const item = (o: Partial<LineItem>): LineItem => ({
   payslip_id: 'p', rule_code: 'PARCEL', item_no: 1, source: 'parcel_bill', label: 'Bill 1', amount_due: 100, amount_taken: 100, amount_carried: 0, ...o,
@@ -41,4 +41,16 @@ test('payroll dates in words', () => {
 test('a month outside the two that are open', () => {
   expect(windowNotice(win, '2026-11-01')).toBe('November 2026 is too old to change. It can still be calculated, approved and locked.');
   expect(windowNotice(win, '2026-12-01')).toBe('December 2026 and January 2027 can be changed until 15 Jan 2027.');
+});
+test('from the 16th, last month is closed for good and this month opens again', () => {
+  const closed = { ...win, is_open: false };
+  expect(windowNotice(closed, '2026-12-01')).toBe('December 2026 could be changed until 15 Jan 2027. Put corrections in the January 2027 payroll as arrears; it opens on 01 Feb 2027.');
+  expect(windowNotice(closed, '2027-01-01')).toBe('Payroll can be added or changed only from the 1st to the 15th. It opens again on 01 Feb 2027.');
+});
+test('an old payroll can be deleted only if it was never approved', () => {
+  expect(canDeleteRun(win, { period_month: '2026-11-01', status: 'draft', approved_at: null })).toBe(true);
+  expect(canDeleteRun(win, { period_month: '2026-11-01', status: 'draft', approved_at: '2026-12-01T00:00:00Z' })).toBe(false);
+  expect(canDeleteRun(win, { period_month: '2026-12-01', status: 'draft', approved_at: '2027-01-02T00:00:00Z' })).toBe(true);
+  expect(canDeleteRun({ ...win, is_open: false }, { period_month: '2026-12-01', status: 'calculated', approved_at: null })).toBe(false);
+  expect(canDeleteRun(win, { period_month: '2026-12-01', status: 'approved', approved_at: null })).toBe(false);
 });

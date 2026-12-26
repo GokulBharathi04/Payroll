@@ -82,7 +82,7 @@ export function DrawModal({ group: g, tickets, months, monthNo, onClose, onSaved
 // One ticket: its EMIs, payments and holders
 // ---------------------------------------------------------------------------
 type Due = { id: string; month_no: number; due_month: string; amount: number; method: 'salary' | 'desk' };
-type Payment = { id: string; due_id: string; paid_on: string; amount: number; method: string; receipt_no: string | null; note: string | null; voided_at: string | null; void_reason: string | null };
+type Payment = { id: string; due_id: string; holder_id: string; paid_on: string; amount: number; method: string; receipt_no: string | null; note: string | null; voided_at: string | null; void_reason: string | null };
 type HolderRow = { id: string; employee_id: string | null; name: string | null; phone: string | null; from_month_no: number; to_month_no: number | null };
 type Draw = { id: string; month_no: number; chit_amount: number; paid_on: string; paid_how: string; reference: string | null };
 const HOW: Record<string, string> = { salary: 'Salary', cash: 'Cash', upi: 'UPI', bank: 'Bank transfer' };
@@ -126,7 +126,7 @@ export function TicketModal({ group: g, ticketId, people, onClose, onChanged }: 
   });
   const show = (p: Payment) => {
     const d = data.dues.find(x => x.id === p.due_id)!;
-    setReceipt({ org: org.name, no: p.receipt_no!, date: p.paid_on, name: nameOf(holderFor(d.month_no)), group: g.name, ticket: data.ticket.ticket_no,
+    setReceipt({ org: org.name, no: p.receipt_no!, date: p.paid_on, name: nameOf(data.holders.find(h => h.id === p.holder_id) ?? holder), group: g.name, ticket: data.ticket.ticket_no,
       month: `${d.month_no} of ${g.months} (${fmtMonth(d.due_month)})`, amount: toNum(p.amount), how: HOW[p.method] });
   };
 

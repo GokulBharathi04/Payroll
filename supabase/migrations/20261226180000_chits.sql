@@ -426,12 +426,13 @@ create function public.record_chit_payment(p_due_id uuid, p_amount numeric, p_me
 returns text language plpgsql security definer set search_path = '' as $$
 declare
   d         public.chit_dues;
+  g         public.chit_groups;
   v_left    numeric;
   v_receipt text;
 begin
   select * into d from public.chit_dues where id = p_due_id;
   if not found then raise exception 'EMI not found'; end if;
-  perform private.chit_group_for_ticket(d.ticket_id, 'running');   -- also makes payments one at a time per group
+  g := private.chit_group_for_ticket(d.ticket_id, 'running');   -- also makes payments one at a time per group
   if p_method is null or p_method not in ('cash', 'upi', 'bank') then raise exception 'Choose cash, UPI or bank'; end if;
   if p_paid_on is null or p_paid_on > private.today_in_india() then raise exception 'Give the date it was paid, today or earlier'; end if;
   if private.in_approved_payroll(p_due_id) then
@@ -445,7 +446,8 @@ begin
   v_receipt := 'CR-' || lpad(private.next_no(d.organisation_id, 'chit_receipt')::text, 5, '0');
   insert into public.chit_payments (organisation_id, ticket_id, due_id, holder_id, paid_on, amount, method, receipt_no, received_by, note)
   values (d.organisation_id, d.ticket_id, d.id,
-          (select h.id from public.chit_ticket_holders h where h.ticket_id = d.ticket_id and h.to_month_no is null),
+          -- whoever holds the ticket now, or in the EMI's month if that is later
+          private.chit_holder_at(d.ticket_id, greatest(d.month_no, private.chit_month_no(g.start_month, private.today_in_india()))),
           p_paid_on, p_amount, p_method, v_receipt, (select auth.uid()), nullif(trim(p_note), ''));
   perform private.chit_ticket_changed(d.ticket_id);
   return v_receipt;
@@ -798,6 +800,33 @@ language sql stable security definer set search_path = '' as $$
   order by i.grp, i.on_date, i.tie;
 $$;
 
+-- Replaces phase 2a's version: chit groups first (payments at the desk take the same lock).
+create or replace function private.hold_deductions(p_run_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from public.chit_groups g
+  where g.id in (select t.group_id from public.payslip_line_items i join public.payslips p on p.id = i.payslip_id
+                 join public.chit_dues d on d.id = i.ref_id join public.chit_tickets t on t.id = d.ticket_id
+                 where p.run_id = p_run_id and i.source = 'chit')
+  order by g.id for update;
+  perform 1 from public.parcel_bills b
+  where b.id in (select i.ref_id from public.payslip_line_items i join public.payslips p on p.id = i.payslip_id
+                 where p.run_id = p_run_id and i.source = 'parcel_bill')
+  order by b.id for update;
+end $$;
+
+-- Replaces phase 2a's version: EMIs.
+create or replace function private.deductions_gone(p_run_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.payslip_line_items i join public.payslips p on p.id = i.payslip_id
+    where p.run_id = p_run_id and (
+      (i.source = 'parcel_bill' and not exists (select 1 from public.parcel_bills b where b.id = i.ref_id and b.payslip_id is null))
+      or (i.source = 'carry_forward' and not exists (
+        select 1 from public.deduction_carry_forwards c where c.id = i.ref_id and c.settled_payslip_id is null))
+      or (i.source = 'chit' and i.amount_taken > coalesce(private.chit_due_left(i.ref_id), 0))));
+$$;
+
 -- Replaces phase 2a's version: posts chit payments.
 create or replace function private.settle_payroll_run(p_run_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -824,6 +853,12 @@ begin
   group by p.organisation_id, p.employee_id, s.input_code, p.id, p.period_month
   having sum(i.amount_carried) > 0;
 
+  -- Amounts typed in while their deduction is switched off wait too.
+  insert into public.deduction_carry_forwards (organisation_id, employee_id, code, amount, from_payslip_id, to_month)
+  select p.organisation_id, p.employee_id, o.code, o.amount, p.id, (p.period_month + interval '1 month')::date
+  from public.payslips p cross join lateral private.switched_off_amounts(p.id) o
+  where p.run_id = p_run_id and o.amount > 0;
+
   -- EMIs taken from the salary become payments on the ticket.
   insert into public.chit_payments (organisation_id, ticket_id, due_id, holder_id, paid_on, amount, method, payslip_id, received_by)
   select p.organisation_id, d.ticket_id, d.id, private.chit_holder_at(d.ticket_id, d.month_no), private.today_in_india(),
@@ -833,9 +868,9 @@ begin
   join public.chit_dues d on d.id = i.ref_id
   where p.run_id = p_run_id and i.source = 'chit' and i.amount_taken > 0;
 
-  -- A later month worked out before this one was locked may hold the same items.
+  -- Any other month still being worked on, earlier or later, may hold the same items.
   for e in select p.employee_id from public.payslips p where p.run_id = p_run_id loop
-    perform private.mark_payrolls_stale(v_run.organisation_id, e.employee_id, (v_run.period_month + interval '1 month')::date);
+    perform private.mark_payrolls_stale(v_run.organisation_id, e.employee_id, '-infinity');
   end loop;
 end $$;
 
@@ -857,6 +892,11 @@ begin
   select p.id, 'carried', sum(i.amount_carried)
   from public.payslips p join public.payslip_line_items i on i.payslip_id = p.id
   where p.run_id = p_run_id group by p.id having sum(i.amount_carried) > 0
+  union all
+  -- typed in, but the deduction is switched off
+  select p.id, 'switched_off', sum(o.amount)
+  from public.payslips p cross join lateral private.switched_off_amounts(p.id) o
+  where p.run_id = p_run_id group by p.id having sum(o.amount) > 0
   union all
   -- bills waiting, but the salary structure has no rule to deduct them
   select p.id, 'no_parcel_rule', sum(b.amount)

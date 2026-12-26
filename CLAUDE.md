@@ -42,7 +42,9 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 
 - **Payroll dates**: payroll can be created or changed only on the 1st to 15th (India time), and only for last month
   and this month. `private.check_payroll_month` raises `PR001` (closed dates), `PR002` (too old) or `PR003` (month not
-  started); nobody bypasses it. Calculating, approving and locking work on any day. The web app reads `payroll_window()`.
+  started); nobody bypasses it. Calculating, approving and locking work on any day. The one
+  exception: a payroll older than last month that was never approved can be deleted (`approved_at` stays set after
+  reopening). Reopening goes back to draft. The web app reads `payroll_window()`.
   Tests replace `private.today_in_india()` inside their transaction to pick the day.
 
 ## Deductions and the 50% limit
@@ -54,7 +56,8 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   each bill, EMI or carried amount is in `payslip_line_items`. EMIs are taken whole or not at all.
 - Parcel bills (`parcel_bills`) and carried amounts are read when a run is calculated, never copied to
   `payslip_inputs`. Changing one sends calculated runs back to draft. Locking a run settles bills, writes
-  `deduction_carry_forwards` for the next month and posts chit payments.
+  `deduction_carry_forwards` for the next month and posts chit payments. An amount typed in while its deduction is off
+  is carried too. Approving and locking refuse items already taken or paid (`private.deductions_gone`).
 - The PF/ESI consultant still has to confirm which earnings count as wages before this is used for real pay.
 
 ## Chits

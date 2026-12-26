@@ -1,6 +1,6 @@
 -- Payroll changes only from the 1st to the 15th, for last month and this month, with an error for each case.
 begin;
-select plan(24);
+select plan(27);
 
 insert into auth.users (id, email, aud, role) values
   ('d1000000-0000-0000-0000-000000000001', 'win-owner@example.com', 'authenticated', 'authenticated');
@@ -42,8 +42,9 @@ select lives_ok($$ select public.save_payslip_entries(pg_temp.v('slip'), 1, 0, '
 -- 16 January: closed
 reset role; select pg_temp.today('2027-01-16'); set local role authenticated;
 select throws_ok($$ select public.save_payslip_entries(pg_temp.v('slip'), 2, 0, '{}') $$, 'PR001',
-  'Payroll can be added or changed only from the 1st to the 15th. It opens again on 01 Feb 2027.', 'not on the 16th');
-select throws_ok($$ select public.create_payroll_run(pg_temp.v('org'), null, '2027-01-01') $$, 'PR001', null, 'no new runs');
+  'December 2026 could be changed until 15 Jan 2027. Put corrections in the January 2027 payroll as arrears; it opens on 01 Feb 2027.', 'last month is closed for good from the 16th');
+select throws_ok($$ select public.create_payroll_run(pg_temp.v('org'), null, '2027-01-01') $$, 'PR001',
+  'Payroll can be added or changed only from the 1st to the 15th. It opens again on 01 Feb 2027.', 'this month opens again');
 select throws_ok($$ select public.create_payroll_run(pg_temp.v('org'), null, '2026-10-01') $$, 'PR002', null, 'an old month says so, whatever the day');
 select throws_ok($$ select public.refresh_payroll_run(pg_temp.v('dec')) $$, 'PR001', null, 'no adding employees');
 select throws_ok($$ select public.import_attendance(pg_temp.v('dec'), '[{"employee_no":"E0001","lop_days":1}]') $$, 'PR001', null, 'no attendance uploads');
@@ -63,6 +64,14 @@ reset role; select pg_temp.today('2027-03-05'); set local role authenticated;
 select throws_ok($$ select public.refresh_payroll_run(pg_temp.v('jan')) $$, 'PR002', null, 'an old run can''t be edited');
 select lives_ok($$ select public.calculate_payroll_run(pg_temp.v('jan')) $$, 'but it can be finished');
 select throws_like($$ select public.delete_payroll_run(pg_temp.v('dec')) $$, '%locked%', 'a locked payroll says it is locked');
+select public.approve_payroll_run(pg_temp.v('jan'));
+select throws_ok($$ select public.delete_payroll_run(pg_temp.v('jan')) $$, 'PR002', null, 'an old approved payroll can''t be deleted');
+reset role; select pg_temp.today('2027-02-05'); set local role authenticated;
+select public.reopen_payroll_run(pg_temp.v('jan'));
+reset role; select pg_temp.today('2027-03-05'); set local role authenticated;
+select throws_ok($$ select public.delete_payroll_run(pg_temp.v('jan')) $$, 'PR002', null, 'nor one that was approved once');
+reset role; update public.payroll_runs set approved_at = null where id = pg_temp.v('jan'); set local role authenticated;
+select lives_ok($$ select public.delete_payroll_run(pg_temp.v('jan')) $$, 'an old payroll that was never approved can be deleted');
 
 -- 1 February
 reset role; select pg_temp.today('2027-02-01'); set local role authenticated;

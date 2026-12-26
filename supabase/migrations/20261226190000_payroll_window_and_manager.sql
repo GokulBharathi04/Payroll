@@ -23,7 +23,10 @@ begin
   if p_month >= v_this + interval '1 month' then
     raise exception '% hasn''t started yet. %', to_char(p_month, 'FMMonth YYYY'), v_only using errcode = 'PR003';
   end if;
-  if extract(day from v_today) > 15 then
+  if extract(day from v_today) > 15 and p_month = v_last then
+    raise exception '% could be changed until %. Put corrections in the % payroll as arrears; it opens on %.', to_char(v_last, 'FMMonth YYYY'),
+      to_char(v_this + 14, 'DD Mon YYYY'), to_char(v_this, 'FMMonth YYYY'), to_char(v_this + interval '1 month', 'DD Mon YYYY') using errcode = 'PR001';
+  elsif extract(day from v_today) > 15 then
     raise exception 'Payroll can be added or changed only from the 1st to the 15th. It opens again on %.',
       to_char(v_this + interval '1 month', 'DD Mon YYYY') using errcode = 'PR001';
   end if;
@@ -48,7 +51,7 @@ language sql stable security definer set search_path = '' as $$
   from (select d.today, date_trunc('month', d.today::timestamp)::date as month from (select private.today_in_india() as today) d) t;
 $$;
 
--- The functions below replace earlier versions; the only change in each is the date check.
+-- The functions below replace earlier versions; each gets the date check; reopening and deleting also change as noted.
 create or replace function public.create_payroll_run(p_organisation_id uuid, p_outlet_id uuid, p_period_month date)
 returns uuid language plpgsql security definer set search_path = '' as $$
 begin
@@ -86,7 +89,9 @@ begin
     raise exception 'Only an approved payroll can be reopened';
   end if;
   perform private.check_payroll_run_open(p_run_id);
-  update public.payroll_runs set status = 'calculated', approved_by = null, approved_at = null where id = p_run_id;
+  -- Back to draft: switches, bills or EMIs may have changed since. approved_at stays, so a payroll that was once
+  -- approved can be told from one that never was (see delete_payroll_run).
+  update public.payroll_runs set status = 'draft', approved_by = null where id = p_run_id;
 end $$;
 
 create or replace function public.delete_payroll_run(p_run_id uuid)
@@ -96,7 +101,11 @@ begin
   select * into v_run from public.payroll_runs where id = p_run_id for update;
   if not found then raise exception 'Payroll not found'; end if;
   perform private.assert_payroll_access(v_run.organisation_id);
-  perform private.check_payroll_run_open(p_run_id);
+  -- One forgotten in an older month and never approved can go; otherwise it would hold up later payrolls.
+  if v_run.status not in ('draft', 'calculated') or v_run.approved_at is not null
+     or v_run.period_month >= (select w.first_month from public.payroll_window() w) then
+    perform private.check_payroll_run_open(p_run_id);
+  end if;
   delete from public.payroll_runs where id = p_run_id;
 end $$;
 

@@ -42,7 +42,7 @@ export default function Uploads() {
     if (!runId && runs.data) setRunId(runs.data.find(editable)?.id ?? '');
   }, [runs.data, runId]);
 
-  const win = usePayrollWindow();
+  const { win, winError } = usePayrollWindow();
   const chosen = runs.data?.find(r => r.id === runId) ?? null;
   const runLabel = (r: PayrollRun) => `${fmtMonth(r.period_month)} · ${outletName(outlets, r.outlet_id)} · ${r.run_no}`;
 
@@ -52,7 +52,7 @@ export default function Uploads() {
       <Tabs tabs={[{ key: 'attendance', label: 'Attendance' }, { key: 'advances', label: 'Advances' }]} value={kind}
         onChange={k => setKind(k as Kind)} />
 
-      {runs.loading && !runs.data ? <Loading /> : runs.error ? <ErrorNote error={runs.error} /> : (
+      {runs.loading && !runs.data ? <Loading /> : runs.error ?? winError ? <ErrorNote error={runs.error ?? winError} /> : (
         <>
           <Section>
             <Field label="Payroll run" hint="Uploads go into one month’s payroll. Approved runs must be reopened first; locked runs can’t change.">

@@ -4,25 +4,26 @@ import { useLoad, useAction, usePayrollWindow } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtDateTime, fmtMoney, fmtNum, toNum } from '../lib/format';
 import { downloadCsv, fmtMonth, PF_ESI_NOTE } from '../lib/payroll';
-import { canChangeMonth, windowNotice, type OrgSettings } from '../lib/deductions';
+import { canChangeMonth, canDeleteRun, windowNotice, type OrgSettings } from '../lib/deductions';
 import type { Employee, Payslip, PayslipInput, PayslipLine, PayrollRun, Rule, WorkedDay } from '../lib/types';
 import { Link, navigate } from '../lib/router';
 import { Button, ErrorNote, Field, Loading, Modal, Notice, PageHeader, Stat, StatusBadge, useToast } from '../components/ui';
 
 type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'outlet_id' | 'bank_account' | 'ifsc'> };
 type InputDef = { code: string; name: string; hint?: string };
-type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'no_parcel_rule' | 'no_chit_rule'; amount: number };
+type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'switched_off' | 'no_parcel_rule' | 'no_chit_rule'; amount: number };
 
 const WARNINGS: Record<Warning['kind'], string> = {
   over_limit: 'Deductions that can’t be cut are more than half of wages',
   carried: 'Some deductions didn’t fit the limit and wait for the next month',
+  switched_off: 'Entered for the month but switched off, so not deducted. It waits until the deduction is on again',
   no_parcel_rule: 'Parcel bills are waiting, but the salary structure has no rule to deduct them',
   no_chit_rule: 'Chit EMIs are set to come off the salary, but the salary structure has no chit rule',
 };
 
 export default function RunPage({ id }: { id: string }) {
   const { org, outlets } = useOrg();
-  const win = usePayrollWindow();
+  const { win, winError } = usePayrollWindow();
   const toast = useToast();
   const { busy, error: actError, act } = useAction();
   const [editing, setEditing] = useState<Slip | null>(null);
@@ -125,10 +126,10 @@ export default function RunPage({ id }: { id: string }) {
           {r.status === 'approved' && inDates && <Button variant="secondary" busy={busy} onClick={() => rpc('reopen_payroll_run', 'Payroll reopened')}>Reopen</Button>}
           {r.status === 'approved' && <Button busy={busy} onClick={() => rpc('lock_payroll_run', 'Payroll locked')}>Lock</Button>}
         </>} />
-      <ErrorNote error={actError} />
+      <ErrorNote error={actError ?? winError} />
 
       {win && !inDates && r.status !== 'locked' && <Notice tone="warn">{windowNotice(win, r.period_month)}</Notice>}
-      {r.status === 'draft' && <Notice tone="warn">Attendance or amounts have changed. Calculate again before approving.</Notice>}
+      {r.status === 'draft' && <Notice tone="warn">Something has changed since this was worked out. Calculate it again before approving.</Notice>}
       {r.status === 'approved' && <Notice tone="ok">Approved {fmtDateTime(r.approved_at)}. Lock it once salaries are paid{inDates ? '; reopen it to make changes' : ''}. Locking also settles parcel bills and chit EMIs.</Notice>}
       {r.status === 'locked' && <Notice>Locked {fmtDateTime(r.locked_at)}. A locked payroll can’t change: correct mistakes in next month’s payroll as arrears.</Notice>}
 
@@ -190,7 +191,7 @@ export default function RunPage({ id }: { id: string }) {
         </table>
       </div>
 
-      {canEdit && (
+      {win && canDeleteRun(win, r) && (
         <div className="mt-6">
           <Button variant="danger" size="sm" onClick={() => setConfirmDelete(true)}>Delete this payroll</Button>
         </div>

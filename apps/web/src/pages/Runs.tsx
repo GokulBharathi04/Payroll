@@ -14,7 +14,7 @@ type RunRow = PayrollRun & { payslips: Pick<Payslip, 'gross' | 'net_pay'>[] };
 export default function Runs() {
   const { org, outlets } = useOrg();
   const [open, setOpen] = useState(false);
-  const win = usePayrollWindow();
+  const { win, winError } = usePayrollWindow();
   const { data, error, loading } = useLoad(() =>
     run<RunRow[]>(sb.from('payroll_runs').select('*, payslips(gross, net_pay)').eq('organisation_id', org.id)
       .order('period_month', { ascending: false }).order('run_no', { ascending: false })), [org.id]);
@@ -23,7 +23,7 @@ export default function Runs() {
     <>
       <PageHeader title="Payroll runs" subtitle="One run per month, for all outlets or one outlet"
         actions={<Button onClick={() => setOpen(true)} disabled={!win?.is_open}>New payroll</Button>} />
-      <ErrorNote error={error} />
+      <ErrorNote error={error ?? winError} />
       {win && <Notice tone={win.is_open ? 'info' : 'warn'}>{windowNotice(win)}</Notice>}
       {loading && !data ? <Loading /> : (
         <DataTable rows={data ?? []} rowKey={r => r.id} onRowClick={r => navigate(`/payroll/${r.id}`)}

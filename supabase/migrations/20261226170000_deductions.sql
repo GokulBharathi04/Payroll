@@ -454,6 +454,40 @@ begin
   where id = p_payslip_id;
 end $$;
 
+-- Monthly amounts typed in for a deduction that is switched off, so nothing took them.
+create function private.switched_off_amounts(p_payslip_id uuid)
+returns table (code text, amount numeric)
+language sql stable security definer set search_path = '' as $$
+  select i.code, i.amount
+  from public.payslips p join public.payslip_inputs i on i.payslip_id = p.id and i.amount <> 0
+  where p.id = p_payslip_id
+    and exists (select 1 from public.salary_rules s
+                where s.version_id = p.version_id and s.amount_type = 'input' and s.input_code = i.code
+                  and s.category_code = 'DED' and s.sign = -1 and s.employee_switch is not null
+                  and not private.deduction_on(p.organisation_id, p.employee_id, s.employee_switch, p.period_month));
+$$;
+
+-- Before a payroll is approved: nobody else can settle or change what it deducts until this transaction ends.
+create function private.hold_deductions(p_run_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from public.parcel_bills b
+  where b.id in (select i.ref_id from public.payslip_line_items i join public.payslips p on p.id = i.payslip_id
+                 where p.run_id = p_run_id and i.source = 'parcel_bill')
+  order by b.id for update;
+end $$;
+
+-- Whether something in this payroll has been taken or paid since it was worked out.
+create function private.deductions_gone(p_run_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.payslip_line_items i join public.payslips p on p.id = i.payslip_id
+    where p.run_id = p_run_id and (
+      (i.source = 'parcel_bill' and not exists (select 1 from public.parcel_bills b where b.id = i.ref_id and b.payslip_id is null))
+      or (i.source = 'carry_forward' and not exists (
+        select 1 from public.deduction_carry_forwards c where c.id = i.ref_id and c.settled_payslip_id is null))));
+$$;
+
 -- Locking makes the deductions final: bills are settled and what wasn't taken goes to the next month.
 create function private.settle_payroll_run(p_run_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -480,9 +514,15 @@ begin
   group by p.organisation_id, p.employee_id, s.input_code, p.id, p.period_month
   having sum(i.amount_carried) > 0;
 
-  -- A later month worked out before this one was locked may hold the same items.
+  -- Amounts typed in while their deduction is switched off wait too.
+  insert into public.deduction_carry_forwards (organisation_id, employee_id, code, amount, from_payslip_id, to_month)
+  select p.organisation_id, p.employee_id, o.code, o.amount, p.id, (p.period_month + interval '1 month')::date
+  from public.payslips p cross join lateral private.switched_off_amounts(p.id) o
+  where p.run_id = p_run_id and o.amount > 0;
+
+  -- Any other month still being worked on, earlier or later, may hold the same items.
   for e in select p.employee_id from public.payslips p where p.run_id = p_run_id loop
-    perform private.mark_payrolls_stale(v_run.organisation_id, e.employee_id, (v_run.period_month + interval '1 month')::date);
+    perform private.mark_payrolls_stale(v_run.organisation_id, e.employee_id, '-infinity');
   end loop;
 end $$;
 
@@ -493,9 +533,11 @@ declare
   v_run   public.payroll_runs;
   v_other text;
 begin
-  select * into v_run from public.payroll_runs where id = p_run_id for update;
+  select * into v_run from public.payroll_runs where id = p_run_id;
   if not found then raise exception 'Payroll not found'; end if;
   perform private.assert_payroll_access(v_run.organisation_id);
+  perform private.hold_deductions(p_run_id);   -- before the payroll itself, the order bills and chits use
+  select * into v_run from public.payroll_runs where id = p_run_id for update;
   if v_run.status <> 'calculated' then
     raise exception 'Calculate the payroll before approving it';
   end if;
@@ -508,6 +550,9 @@ begin
   join public.payroll_runs r on r.id = op.run_id
   where r.status = 'approved' or (r.status in ('draft', 'calculated') and r.period_month < v_run.period_month)
   order by r.period_month limit 1;
+  if private.deductions_gone(p_run_id) then
+    raise exception 'Some deductions in this payroll have already been taken or paid. Calculate it again.';
+  end if;
   if v_other is not null then
     raise exception 'The payroll for % has some of the same deductions. Lock it first, then calculate this one again.', v_other;
   end if;
@@ -525,6 +570,9 @@ begin
   perform private.assert_payroll_access(v_run.organisation_id);
   if v_run.status <> 'approved' then
     raise exception 'Approve the payroll before locking it';
+  end if;
+  if private.deductions_gone(p_run_id) then
+    raise exception 'Some deductions in this payroll have already been taken or paid. Reopen it and calculate it again.';
   end if;
   perform private.settle_payroll_run(p_run_id);
   update public.payroll_runs set status = 'locked', locked_by = (select auth.uid()), locked_at = now() where id = p_run_id;
@@ -770,6 +818,11 @@ begin
   from public.payslips p join public.payslip_line_items i on i.payslip_id = p.id
   where p.run_id = p_run_id group by p.id having sum(i.amount_carried) > 0
   union all
+  -- typed in, but the deduction is switched off
+  select p.id, 'switched_off', sum(o.amount)
+  from public.payslips p cross join lateral private.switched_off_amounts(p.id) o
+  where p.run_id = p_run_id group by p.id having sum(o.amount) > 0
+  union all
   -- bills waiting, but the salary structure has no rule to deduct them
   select p.id, 'no_parcel_rule', sum(b.amount)
   from public.payslips p
@@ -825,7 +878,8 @@ revoke execute on function
   private.deduction_on(uuid, uuid, text, date), private.mark_payrolls_stale(uuid, uuid, date),
   private.organisation_settings_changed(), private.in_approved_payroll(uuid),
   private.deduction_items(uuid, text, text), private.fit_deductions(uuid, uuid, numeric, numeric),
-  private.settle_payroll_run(uuid), private.open_parcel_bill(uuid)
+  private.settle_payroll_run(uuid), private.switched_off_amounts(uuid), private.hold_deductions(uuid),
+  private.deductions_gone(uuid), private.open_parcel_bill(uuid)
 from public, anon, authenticated;
 grant execute on function private.chit_organisation_ids() to authenticated;
 
