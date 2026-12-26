@@ -29,7 +29,7 @@ select is(
 select is(
   (select count(*)::int from public.salary_rules r join public.structure_versions v on v.id = r.version_id
    where v.status = 'active' and r.code = 'PARCEL' and r.name = 'Parcel bill deductions' and r.input_code = 'PARCEL'),
-  1, 'sample structure deducts parcel bills');
+  2, 'both sample structures deduct parcel bills');
 select is((select count(*)::int from public.payslip_inputs where code = 'MEALS'), 0, 'no staff meal inputs left');
 
 -- Mid-month joiner: days before joining are unpaid

@@ -1,6 +1,6 @@
 -- Deduction switches, parcel bills, the 50% limit, carrying forward, and who can see and change them.
 begin;
-select plan(54);
+select plan(53);
 
 insert into auth.users (id, email, aud, role) values
   ('a1000000-0000-0000-0000-000000000001', 'ded-owner@example.com', 'authenticated', 'authenticated'),
@@ -171,10 +171,9 @@ select results_eq($$ select code, amount from public.deduction_carry_forwards wh
 -- What an employee and other organisations see
 -- ---------------------------------------------------------------------------
 select pg_temp.sign_in(3);
-select is((select count(*)::int from public.parcel_bills), 2, 'Asha sees her own bills');
-select ok((select count(*) > 0 and bool_and(payslip_id in ((pg_temp.slip('asha', 'sep')).id, (pg_temp.slip('asha', 'oct')).id)) from public.payslip_line_items), 'and only her own items');
-select is((select count(*)::int from public.employee_deduction_state(pg_temp.v('asha'), '2026-10-01') where enabled), 4, 'and her switches');
-select throws_like($$ select * from public.employee_deduction_state(pg_temp.v('binu'), '2026-10-01') $$, '%access%', 'not Binu''s');
+select is((select count(*)::int from public.parcel_bills), 0, 'the bills themselves are for the office');
+select ok((select count(*) = 5 and bool_and(payslip_id in ((pg_temp.slip('asha', 'sep')).id, (pg_temp.slip('asha', 'oct')).id)) from public.payslip_line_items), 'Asha sees the items on her own payslips');
+select throws_like($$ select * from public.employee_deduction_state(pg_temp.v('asha'), '2026-10-01') $$, '%access%', 'and so are the switches');
 select pg_temp.sign_in(4);
 select is((select count(*)::int from public.parcel_bills where organisation_id = pg_temp.v('org'))
         + (select count(*)::int from public.payslip_line_items where organisation_id = pg_temp.v('org'))

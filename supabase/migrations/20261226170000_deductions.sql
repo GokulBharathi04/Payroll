@@ -674,7 +674,7 @@ begin
   perform private.mark_payrolls_stale(v_org, p_employee_id, v_from);
 end $$;
 
--- The deductions the organisation uses, and whether each is on for this employee. Payroll staff, or the employee.
+-- The deductions the organisation uses, and whether each is on for this employee.
 create function public.employee_deduction_state(p_employee_id uuid, p_month date)
 returns table (code text, enabled boolean, since date, note text)
 language plpgsql stable security definer set search_path = '' as $$
@@ -682,14 +682,9 @@ language plpgsql stable security definer set search_path = '' as $$
 declare v_org uuid;
 begin
   select e.organisation_id into v_org from public.employees e where e.id = p_employee_id;
-  if v_org is null or not (v_org in (select private.payroll_organisation_ids())
-                           or p_employee_id in (select private.my_employee_ids())) then
-    raise exception 'You don''t have access to this employee' using errcode = '42501';
-  end if;
+  perform private.assert_payroll_access(v_org);
   return query
-  select c.code, private.deduction_on(v_org, p_employee_id, c.code, p_month), d.effective_from,
-         -- the office's note is for the office
-         case when v_org in (select private.payroll_organisation_ids()) then d.note end
+  select c.code, private.deduction_on(v_org, p_employee_id, c.code, p_month), d.effective_from, d.note
   from public.organisation_settings s
   cross join lateral unnest(s.deductions_enabled) as c(code)
   left join lateral (
@@ -813,7 +808,7 @@ create policy statutory_parameters_select on public.statutory_parameters for sel
 create policy employee_deductions_select on public.employee_deductions for select to authenticated
   using (organisation_id in (select private.payroll_organisation_ids()));
 create policy parcel_bills_select on public.parcel_bills for select to authenticated
-  using (organisation_id in (select private.chit_organisation_ids()) or employee_id in (select private.my_employee_ids()));
+  using (organisation_id in (select private.chit_organisation_ids()));
 create policy payslip_line_items_select on public.payslip_line_items for select to authenticated
   using (organisation_id in (select private.payroll_organisation_ids()));
 -- Employees: only items of lines printed on their own payslips.
