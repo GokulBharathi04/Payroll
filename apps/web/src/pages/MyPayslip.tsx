@@ -6,10 +6,11 @@ import { fmtMonth } from '../lib/payroll';
 import type { Employee, EmployeeLink, Payslip, PayslipLine, WorkedDay } from '../lib/types';
 import { Button, ErrorNote, Loading, PageHeader } from '../components/ui';
 import { PayslipDocument } from '../components/PayslipDocument';
+import type { LineItem } from '../lib/deductions';
 import { isNativeApp } from '../lib/platform';
 
 type Slip = Pick<Payslip, 'id' | 'period_month' | 'month_days' | 'paid_days' | 'gross' | 'total_deductions' | 'net_pay'>;
-type Data = { slip: Slip; person: Employee; lines: PayslipLine[]; worked: WorkedDay[] } | { slip: null };
+type Data = { slip: Slip; person: Employee; lines: PayslipLine[]; worked: WorkedDay[]; items: LineItem[] } | { slip: null };
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -22,12 +23,13 @@ export default function MyPayslip({ id, employee }: { id: string; employee: Empl
       .select('id, period_month, month_days, paid_days, gross, total_deductions, net_pay')
       .eq('id', id).eq('employee_id', employee.id).maybeSingle());
     if (!slip) return { slip: null };
-    const [person, lines, worked] = await Promise.all([
+    const [person, lines, worked, items] = await Promise.all([
       run<Employee>(sb.from('employees').select('*').eq('id', employee.id).single()),
       run<PayslipLine[]>(sb.from('payslip_lines').select('*').eq('payslip_id', id).order('sequence')),
       run<WorkedDay[]>(sb.from('payslip_worked_days').select('*').eq('payslip_id', id)),
+      run<LineItem[]>(sb.from('payslip_line_items').select('*').eq('payslip_id', id)),
     ]);
-    return { slip, person, lines, worked };
+    return { slip, person, lines, worked, items };
   }, [id, employee.id]);
 
   if (loading) return <Loading />;
@@ -37,7 +39,7 @@ export default function MyPayslip({ id, employee }: { id: string; employee: Empl
     return <p className="text-muted">This payslip isn’t available. <Link to="/my/payslips" className="text-teal-ink underline">Go to payslips</Link>.</p>;
   }
 
-  const { slip, person, lines, worked } = data;
+  const { slip, person, lines, worked, items } = data;
   return (
     <>
       <div className="print:hidden">
@@ -45,7 +47,7 @@ export default function MyPayslip({ id, employee }: { id: string; employee: Empl
           actions={!isNativeApp() && <Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>} />
       </div>
       <PayslipDocument orgName={org.name} outletName={outletName(outlets, person.outlet_id)}
-        employee={person} slip={slip} lines={lines} worked={worked} />
+        employee={person} slip={slip} lines={lines} worked={worked} items={items} />
     </>
   );
 }

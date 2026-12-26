@@ -1,18 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sb, run } from '../lib/supabase';
-import { useLoad, useAction } from '../lib/hooks';
+import { useLoad, useAction, usePayrollWindow } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtDateTime, fmtMoney, fmtNum, toNum } from '../lib/format';
 import { downloadCsv, fmtMonth, PF_ESI_NOTE } from '../lib/payroll';
+import { canChangeMonth, windowNotice, type OrgSettings } from '../lib/deductions';
 import type { Employee, Payslip, PayslipInput, PayslipLine, PayrollRun, Rule, WorkedDay } from '../lib/types';
 import { Link, navigate } from '../lib/router';
 import { Button, ErrorNote, Field, Loading, Modal, Notice, PageHeader, Stat, StatusBadge, useToast } from '../components/ui';
 
 type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'outlet_id' | 'bank_account' | 'ifsc'> };
-type InputDef = { code: string; name: string };
+type InputDef = { code: string; name: string; hint?: string };
+type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'no_parcel_rule' | 'no_chit_rule'; amount: number };
+
+const WARNINGS: Record<Warning['kind'], string> = {
+  over_limit: 'Deductions that can’t be cut are more than half of wages',
+  carried: 'Some deductions didn’t fit the limit and wait for the next month',
+  no_parcel_rule: 'Parcel bills are waiting, but the salary structure has no rule to deduct them',
+  no_chit_rule: 'Chit EMIs are set to come off the salary, but the salary structure has no chit rule',
+};
 
 export default function RunPage({ id }: { id: string }) {
-  const { outlets } = useOrg();
+  const { org, outlets } = useOrg();
+  const win = usePayrollWindow();
   const toast = useToast();
   const { busy, error: actError, act } = useAction();
   const [editing, setEditing] = useState<Slip | null>(null);
@@ -25,26 +35,31 @@ export default function RunPage({ id }: { id: string }) {
     slips.sort((a, b) => a.employees.employee_no.localeCompare(b.employees.employee_no));
     const ids = slips.map(s => s.id);
     const versionIds = Array.from(new Set(slips.map(s => s.version_id)));
-    const [worked, inputs, rules, lines] = await Promise.all([
+    const [worked, inputs, rules, lines, warnings, settings] = await Promise.all([
       ids.length ? run<WorkedDay[]>(sb.from('payslip_worked_days').select('*').in('payslip_id', ids)) : Promise.resolve([]),
       ids.length ? run<PayslipInput[]>(sb.from('payslip_inputs').select('*').in('payslip_id', ids)) : Promise.resolve([]),
       versionIds.length ? run<Rule[]>(sb.from('salary_rules').select('*').in('version_id', versionIds).order('sequence')) : Promise.resolve([]),
       ids.length ? run<PayslipLine[]>(sb.from('payslip_lines').select('*').in('payslip_id', ids)) : Promise.resolve([]),
+      run<Warning[]>(sb.rpc('payroll_run_warnings', { p_run_id: id })),
+      run<OrgSettings>(sb.from('organisation_settings').select('*').eq('organisation_id', org.id).single()),
     ]);
-    return { run: runRow, slips, worked, inputs, rules, lines };
-  }, [id]);
+    return { run: runRow, slips, worked, inputs, rules, lines, warnings, settings };
+  }, [id, org.id]);
 
-  // Amounts typed in each month, per salary structure version.
+  // Amounts typed in each month, per salary structure version. Deductions the organisation has switched off are left out.
   const inputDefs = useMemo(() => {
     const m = new Map<string, InputDef[]>();
     for (const r of data?.rules ?? []) {
       if (r.amount_type !== 'input' || !r.input_code) continue;
+      if (r.employee_switch && !data?.settings.deductions_enabled.includes(r.employee_switch)) continue;
       const list = m.get(r.version_id) ?? [];
-      if (!list.some(d => d.code === r.input_code)) list.push({ code: r.input_code, name: r.name });
+      if (!list.some(d => d.code === r.input_code)) {
+        list.push({ code: r.input_code, name: r.name, hint: r.input_code === 'PARCEL' ? 'Entered bills are added by themselves. Only type what isn’t there.' : undefined });
+      }
       m.set(r.version_id, list);
     }
     return m;
-  }, [data?.rules]);
+  }, [data?.rules, data?.settings]);
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorNote error={error} />;
@@ -53,7 +68,9 @@ export default function RunPage({ id }: { id: string }) {
   const r = data.run;
   const wd = (slip: string, code: string) => data.worked.find(w => w.payslip_id === slip && w.code === code);
   const total = (k: 'gross' | 'total_deductions' | 'net_pay') => data.slips.reduce((s, p) => s + toNum(p[k]), 0);
-  const canEdit = r.status === 'draft' || r.status === 'calculated';
+  const unfinished = r.status === 'draft' || r.status === 'calculated';
+  const inDates = win !== null && canChangeMonth(win, r.period_month);
+  const canEdit = unfinished && inDates;
 
   const rpc = (fn: string, msg: string) => act(async () => {
     await run(sb.rpc(fn, { p_run_id: id }));
@@ -101,17 +118,18 @@ export default function RunPage({ id }: { id: string }) {
           {canEdit && <Button variant="secondary" busy={busy} onClick={refresh}>Add new employees</Button>}
           {canEdit && <Button variant="secondary" onClick={() => navigate(`/uploads?run=${id}`)}>Upload attendance</Button>}
           {canEdit && <Button variant="secondary" onClick={() => navigate(`/uploads?run=${id}&type=advances`)}>Upload advances</Button>}
-          {canEdit && <Button variant={r.status === 'draft' ? 'primary' : 'secondary'} busy={busy} onClick={() => rpc('calculate_payroll_run', 'Payroll calculated')}>
+          {unfinished && <Button variant={r.status === 'draft' ? 'primary' : 'secondary'} busy={busy} onClick={() => rpc('calculate_payroll_run', 'Payroll calculated')}>
             {r.status === 'draft' ? 'Calculate' : 'Recalculate'}
           </Button>}
           {r.status === 'calculated' && <Button busy={busy} onClick={() => rpc('approve_payroll_run', 'Payroll approved')}>Approve</Button>}
-          {r.status === 'approved' && <Button variant="secondary" busy={busy} onClick={() => rpc('reopen_payroll_run', 'Payroll reopened')}>Reopen</Button>}
+          {r.status === 'approved' && inDates && <Button variant="secondary" busy={busy} onClick={() => rpc('reopen_payroll_run', 'Payroll reopened')}>Reopen</Button>}
           {r.status === 'approved' && <Button busy={busy} onClick={() => rpc('lock_payroll_run', 'Payroll locked')}>Lock</Button>}
         </>} />
       <ErrorNote error={actError} />
 
+      {win && !inDates && r.status !== 'locked' && <Notice tone="warn">{windowNotice(win, r.period_month)}</Notice>}
       {r.status === 'draft' && <Notice tone="warn">Attendance or amounts have changed. Calculate again before approving.</Notice>}
-      {r.status === 'approved' && <Notice tone="ok">Approved {fmtDateTime(r.approved_at)}. Lock it once salaries are paid; reopen it to make changes.</Notice>}
+      {r.status === 'approved' && <Notice tone="ok">Approved {fmtDateTime(r.approved_at)}. Lock it once salaries are paid{inDates ? '; reopen it to make changes' : ''}. Locking also settles parcel bills and chit EMIs.</Notice>}
       {r.status === 'locked' && <Notice>Locked {fmtDateTime(r.locked_at)}. A locked payroll can’t change: correct mistakes in next month’s payroll as arrears.</Notice>}
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -120,6 +138,8 @@ export default function RunPage({ id }: { id: string }) {
         <Stat label="Deductions" value={fmtMoney(total('total_deductions'))} />
         <Stat label="Net pay" value={fmtMoney(total('net_pay'))} tone="ok" />
       </div>
+
+      <Warnings rows={data.warnings} slips={data.slips} />
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted">{PF_ESI_NOTE}</p>
@@ -188,6 +208,26 @@ export default function RunPage({ id }: { id: string }) {
   );
 }
 
+function Warnings({ rows, slips }: { rows: Warning[]; slips: Slip[] }) {
+  if (rows.length === 0) return null;
+  const kinds = (Object.keys(WARNINGS) as Warning['kind'][]).filter(k => rows.some(r => r.kind === k));
+  return (
+    <Notice tone="warn">
+      <ul className="space-y-1.5">
+        {kinds.map(k => (
+          <li key={k}>
+            <span className="font-medium">{WARNINGS[k]}:</span>{' '}
+            {rows.filter(r => r.kind === k).map((r, i) => {
+              const s = slips.find(x => x.id === r.payslip_id);
+              return <span key={r.payslip_id}>{i > 0 && ', '}<Link to={`/payslips/${r.payslip_id}`} className="underline">{s?.employees.full_name ?? 'Employee'}</Link> {fmtMoney(r.amount)}</span>;
+            })}
+          </li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
 function EditSlipModal({ slip, onClose, worked, inputs, defs, onSaved }: {
   slip: Slip | null; onClose: () => void; worked: WorkedDay[]; inputs: PayslipInput[]; defs: InputDef[]; onSaved: () => Promise<void>;
 }) {
@@ -240,7 +280,7 @@ function EditSlipModal({ slip, onClose, worked, inputs, defs, onSaved }: {
         <h3 className="mb-2 text-xs font-semibold text-muted">Amounts for the month (₹)</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           {defs.map(d => (
-            <Field key={d.code} label={d.name}>
+            <Field key={d.code} label={d.name} hint={d.hint}>
               <input className="input" type="number" step="0.01" inputMode="decimal" value={vals[d.code] ?? ''} placeholder="0"
                 onChange={e => setVals(v => ({ ...v, [d.code]: e.target.value }))} />
             </Field>

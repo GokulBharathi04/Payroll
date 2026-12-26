@@ -5,7 +5,7 @@ import { useOrg } from '../lib/org';
 import { ROLE_LABELS } from '../lib/access';
 import {
   canManageLogin, hasLeft, manageUsers, OFFICE_ROLES, removedMessage, resetQuestion, roleChoices, rolesError,
-  type RemoveResult, type TeamLogin,
+  type RemoveResult, type TeamLogin, needsOutlets,
 } from '../lib/team';
 import type { Role } from '../lib/types';
 import { Badge, Button, Checkbox, ErrorNote, Field, Loading, Modal, Section, useToast } from '../components/ui';

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorText } from './supabase';
+import { errorText, run, sb } from './supabase';
+import type { PayrollWindow } from './deductions';
 
 // Loads data for a screen and reloads when the dependencies change.
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
@@ -36,4 +37,9 @@ export function useAction() {
     try { await fn(); return true; } catch (e) { setError(errorText(e)); return false; } finally { setBusy(false); }
   }, []);
   return { busy, error, setError, act };
+}
+
+// The months payroll can be changed for today, by the server's date. Null until it is known.
+export function usePayrollWindow(): PayrollWindow | null {
+  return useLoad(() => run<PayrollWindow>(sb.rpc('payroll_window').single()), []).data;
 }

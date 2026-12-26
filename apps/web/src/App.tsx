@@ -4,8 +4,8 @@ import { sb, run } from './lib/supabase';
 import { useRoute, Link } from './lib/router';
 import { OrgProvider, type OrgContextValue } from './lib/org';
 import type { EmployeeLink, MemberRow, Outlet } from './lib/types';
-import { ROLE_LABELS, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
-import { employeeMenu } from './lib/employee';
+import { ROLE_LABELS, canRunDesk, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
+import { DESK_MENU, employeeMenu } from './lib/employee';
 import { Button, Loading, ToastProvider, cx } from './components/ui';
 import { loginGate, type LoginGate } from './lib/loginGate';
 import { stateName } from './lib/payroll';
@@ -25,6 +25,10 @@ import Home from './pages/Home';
 import MyPayslips from './pages/MyPayslips';
 import MyPayslip from './pages/MyPayslip';
 import MyProfile from './pages/MyProfile';
+import ParcelBills from './pages/ParcelBills';
+import Chits from './pages/Chits';
+import ChitGroupPage from './pages/ChitGroup';
+import Staff from './pages/Staff';
 
 const ORG_KEY = 'payroll.org';
 const readOrgKey = () => { try { return localStorage.getItem(ORG_KEY); } catch { return null; } };
@@ -140,6 +144,7 @@ const NAV = [
   { to: '/payroll', label: 'Payroll runs', match: (p: string) => p.startsWith('/payroll') || p.startsWith('/payslips') },
   { to: '/uploads', label: 'Uploads', match: (p: string) => p.startsWith('/uploads') },
   { to: '/employees', label: 'Employees', match: (p: string) => p.startsWith('/employees') },
+  ...DESK_MENU,
   { to: '/structures', label: 'Salary structures', match: (p: string) => p.startsWith('/structures') },
   { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') },
 ];
@@ -153,10 +158,13 @@ function Shell({ value }: { value: OrgContextValue }) {
   const nav = office ? NAV : employeeMenu(value.roles, value.employee);
 
   let page: ReactNode;
-  if (!office) {
+  if (canRunDesk(value.roles) && a === 'chits') page = b ? <ChitGroupPage id={b} /> : <Chits />;
+  else if (canRunDesk(value.roles) && a === 'parcel-bills') page = <ParcelBills />;
+  else if (!office) {
     const me = value.employee;
     if (me && a === 'my' && b === 'payslips') page = c ? <MyPayslip id={c} employee={me} /> : <MyPayslips employee={me} />;
     else if (me && a === 'my' && b === 'profile') page = <MyProfile employee={me} />;
+    else if (a === 'staff' && value.roles.includes('manager')) page = <Staff />;
     else page = <Home />;
   }
   else if (!a) page = <Overview />;

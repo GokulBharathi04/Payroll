@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sb, run } from '../lib/supabase';
-import { useLoad, useAction } from '../lib/hooks';
+import { useLoad, useAction, usePayrollWindow } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtMoney, fmtNum, toNum } from '../lib/format';
 import { downloadCsv, fmtMonth } from '../lib/payroll';
+import { canChangeMonth, windowNotice, type PayrollWindow } from '../lib/deductions';
 import { parseCsv } from '../lib/csv';
 import { useRoute, Link } from '../lib/router';
 import type { Employee, Payslip, PayslipInput, PayrollRun, WorkedDay } from '../lib/types';
@@ -41,6 +42,7 @@ export default function Uploads() {
     if (!runId && runs.data) setRunId(runs.data.find(editable)?.id ?? '');
   }, [runs.data, runId]);
 
+  const win = usePayrollWindow();
   const chosen = runs.data?.find(r => r.id === runId) ?? null;
   const runLabel = (r: PayrollRun) => `${fmtMonth(r.period_month)} · ${outletName(outlets, r.outlet_id)} · ${r.run_no}`;
 
@@ -60,6 +62,9 @@ export default function Uploads() {
             {(runs.data ?? []).length === 0 && (
               <p className="mt-2 text-sm text-muted">There are no payroll runs yet. <Link to="/payroll" className="text-teal-ink underline">Start one for the month</Link>, then upload here.</p>
             )}
+            {chosen && win && editable(chosen) && !canChangeMonth(win, chosen.period_month) && (
+              <div className="mt-3"><Notice tone="warn">{windowNotice(win, chosen.period_month)}</Notice></div>
+            )}
             {chosen && !editable(chosen) && (
               <div className="mt-3"><Notice tone="warn">
                 This run is {chosen.status}. {chosen.status === 'approved'
@@ -68,19 +73,19 @@ export default function Uploads() {
               </Notice></div>
             )}
           </Section>
-          {chosen && <Importer key={`${kind}-${chosen.id}`} kind={kind} payrollRun={chosen} />}
+          {chosen && win && <Importer win={win} key={`${kind}-${chosen.id}`} kind={kind} payrollRun={chosen} />}
         </>
       )}
     </>
   );
 }
 
-function Importer({ kind, payrollRun }: { kind: Kind; payrollRun: PayrollRun }) {
+function Importer({ kind, payrollRun, win }: { kind: Kind; payrollRun: PayrollRun; win: PayrollWindow }) {
   const toast = useToast();
   const { busy, error, setError, act } = useAction();
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsed, setParsed] = useState<{ line: number; emp: string; a: string; b: string }[] | null>(null);
-  const canChange = editable(payrollRun);
+  const canChange = editable(payrollRun) && canChangeMonth(win, payrollRun.period_month);
 
   const { data, error: loadError, loading, reload } = useLoad(async () => {
     const slips = await run<Slip[]>(sb.from('payslips').select('id, employee_id, version_id, month_days, employees(employee_no, full_name)')

@@ -1,25 +1,20 @@
 import { useState } from 'react';
 import { sb, run } from '../lib/supabase';
-import { useLoad, useAction } from '../lib/hooks';
+import { useLoad, useAction, usePayrollWindow } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtMoney, toNum } from '../lib/format';
 import { fmtMonth } from '../lib/payroll';
+import { windowNotice, type PayrollWindow } from '../lib/deductions';
 import type { Payslip, PayrollRun } from '../lib/types';
 import { navigate } from '../lib/router';
-import { Button, DataTable, ErrorNote, Field, Loading, Modal, PageHeader, Select, StatusBadge } from '../components/ui';
+import { Button, DataTable, ErrorNote, Field, Loading, Modal, Notice, PageHeader, Select, StatusBadge } from '../components/ui';
 
 type RunRow = PayrollRun & { payslips: Pick<Payslip, 'gross' | 'net_pay'>[] };
-
-const lastMonth = () => {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
 
 export default function Runs() {
   const { org, outlets } = useOrg();
   const [open, setOpen] = useState(false);
+  const win = usePayrollWindow();
   const { data, error, loading } = useLoad(() =>
     run<RunRow[]>(sb.from('payroll_runs').select('*, payslips(gross, net_pay)').eq('organisation_id', org.id)
       .order('period_month', { ascending: false }).order('run_no', { ascending: false })), [org.id]);
@@ -27,8 +22,9 @@ export default function Runs() {
   return (
     <>
       <PageHeader title="Payroll runs" subtitle="One run per month, for all outlets or one outlet"
-        actions={<Button onClick={() => setOpen(true)}>New payroll</Button>} />
+        actions={<Button onClick={() => setOpen(true)} disabled={!win?.is_open}>New payroll</Button>} />
       <ErrorNote error={error} />
+      {win && <Notice tone={win.is_open ? 'info' : 'warn'}>{windowNotice(win)}</Notice>}
       {loading && !data ? <Loading /> : (
         <DataTable rows={data ?? []} rowKey={r => r.id} onRowClick={r => navigate(`/payroll/${r.id}`)}
           empty="No payrolls yet. Start one for last month."
@@ -42,20 +38,20 @@ export default function Runs() {
             { label: 'Status', render: r => <StatusBadge status={r.status} /> },
           ]} />
       )}
-      <NewRunModal open={open} onClose={() => setOpen(false)} />
+      {win && <NewRunModal open={open} onClose={() => setOpen(false)} win={win} />}
     </>
   );
 }
 
-function NewRunModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+function NewRunModal({ open, onClose, win }: { open: boolean; onClose: () => void; win: PayrollWindow }) {
   const { org, outlets } = useOrg();
-  const [month, setMonth] = useState(lastMonth());
+  const [month, setMonth] = useState(win.first_month);
   const [outlet, setOutlet] = useState('');
   const { busy, error, act } = useAction();
 
   const create = () => act(async () => {
     const id = await run<string>(sb.rpc('create_payroll_run', {
-      p_organisation_id: org.id, p_outlet_id: outlet || null, p_period_month: `${month}-01`,
+      p_organisation_id: org.id, p_outlet_id: outlet || null, p_period_month: month,
     }));
     navigate(`/payroll/${id}`);
   });
@@ -69,7 +65,7 @@ function NewRunModal({ open, onClose }: { open: boolean; onClose: () => void }) 
         You can enter leave, overtime and other amounts next.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Month"><input className="input" type="month" value={month} onChange={e => setMonth(e.target.value)} /></Field>
+        <Field label="Month"><Select value={month} onChange={setMonth} options={[win.first_month, win.last_month].map(m => ({ value: m, label: fmtMonth(m) }))} /></Field>
         <Field label="Outlet">
           <Select value={outlet} onChange={setOutlet} placeholder="All outlets"
             options={outlets.filter(o => o.is_active).map(o => ({ value: o.id, label: o.name }))} />
