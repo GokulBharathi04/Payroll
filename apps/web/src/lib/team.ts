@@ -11,16 +11,18 @@ export type TeamLogin = {
 // What manage-users answers to remove_access. deleted is false when the account could only be blocked.
 export type RemoveResult = { removed: boolean; signed_out_everywhere: boolean; deleted: boolean };
 
-export const OFFICE_ROLES: Role[] = ['owner', 'payroll', 'front_desk', 'supervisor'];
-// A login linked to an employee (a staff login) can only be front desk or a supervisor.
-export const STAFF_ROLES: Role[] = ['front_desk', 'supervisor'];
+export const OFFICE_ROLES: Role[] = ['owner', 'payroll', 'front_desk', 'manager', 'supervisor'];
+// A login linked to an employee (a staff login) can only be front desk, a manager or a supervisor.
+export const STAFF_ROLES: Role[] = ['front_desk', 'manager', 'supervisor'];
+// These roles work for chosen outlets.
+export const needsOutlets = (roles: Role[]) => roles.includes('manager') || roles.includes('supervisor');
 
 export const roleChoices = (t: Pick<TeamLogin, 'employee_id'>): Role[] => (t.employee_id ? STAFF_ROLES : OFFICE_ROLES);
 
 // Checks the roles picked for a login. A staff login may have none: it keeps its employee login.
 export function rolesError(roles: Role[], outletIds: string[], staff: boolean): string | null {
   if (roles.length === 0 && !staff) return 'Pick at least one role';
-  if (roles.includes('supervisor') && outletIds.length === 0) return 'Pick the outlets this supervisor looks after';
+  if (needsOutlets(roles) && outletIds.length === 0) return 'Pick the outlets they look after';
   return null;
 }
 

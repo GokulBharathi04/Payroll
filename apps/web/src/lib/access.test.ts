@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { canRunPayroll, groupAccess } from './access';
+import { canRunDesk, canRunPayroll, groupAccess } from './access';
 import type { EmployeeLink, MemberRow, Organisation, Role } from './types';
 
 const org1: Organisation = { id: 'o1', name: 'Beta Foods', state_code: 'TN', login_code: 'beta' };
@@ -32,4 +32,16 @@ test('canRunPayroll', () => {
   expect(canRunPayroll(['payroll'])).toBe(true);
   expect(canRunPayroll(['supervisor', 'front_desk'])).toBe(false);
   expect(canRunPayroll([])).toBe(false);
+});
+
+test('a manager can’t run payroll or the desk', () => {
+  expect(canRunPayroll(['manager'])).toBe(false);
+  expect(canRunDesk(['manager'])).toBe(false);
+});
+
+test('canRunDesk', () => {
+  expect(canRunDesk(['owner'])).toBe(true);
+  expect(canRunDesk(['payroll'])).toBe(true);
+  expect(canRunDesk(['front_desk'])).toBe(true);
+  expect(canRunDesk(['supervisor'])).toBe(false);
 });

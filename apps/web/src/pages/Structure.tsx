@@ -4,10 +4,11 @@ import { useLoad, useAction } from '../lib/hooks';
 import { useOrg } from '../lib/org';
 import { fmtDate, isoDay } from '../lib/format';
 import { AMOUNT_TYPES, describeCondition, describeRule, parseCodes } from '../lib/payroll';
-import type { AmountType, Category, ConditionType, Rule, SlabTable, Structure, StructureVersion } from '../lib/types';
+import { deductionLabel, TREATMENTS, treatmentOf, type OrgSettings } from '../lib/deductions';
+import type { AmountType, Category, ConditionType, Rule, SlabTable, Structure, StructureVersion, WageTreatment } from '../lib/types';
 import { Badge, Button, Checkbox, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Select, StatusBadge, Tabs, useToast } from '../components/ui';
 
-type Data = { structure: Structure; versions: StructureVersion[]; rules: Rule[]; categories: Category[]; slabs: SlabTable[] };
+type Data = { structure: Structure; versions: StructureVersion[]; rules: Rule[]; categories: Category[]; slabs: SlabTable[]; settings: OrgSettings };
 
 export default function StructurePage({ id }: { id: string }) {
   const { org } = useOrg();
@@ -19,16 +20,17 @@ export default function StructurePage({ id }: { id: string }) {
   const [renaming, setRenaming] = useState(false);
 
   const { data, error, loading, reload } = useLoad<Data>(async () => {
-    const [structure, versions, categories, slabs] = await Promise.all([
+    const [structure, versions, categories, slabs, settings] = await Promise.all([
       run<Structure>(sb.from('salary_structures').select('*').eq('id', id).single()),
       run<StructureVersion[]>(sb.from('structure_versions').select('*').eq('structure_id', id).order('version_no', { ascending: false })),
       run<Category[]>(sb.from('salary_rule_categories').select('*').order('sort')),
       run<SlabTable[]>(sb.from('slab_tables').select('*').eq('organisation_id', org.id).order('code')),
+      run<OrgSettings>(sb.from('organisation_settings').select('*').eq('organisation_id', org.id).single()),
     ]);
     const rules = versions.length
       ? await run<Rule[]>(sb.from('salary_rules').select('*').in('version_id', versions.map(v => v.id)).order('sequence'))
       : [];
-    return { structure, versions, rules, categories, slabs };
+    return { structure, versions, rules, categories, slabs, settings };
   }, [id, org.id]);
 
   useEffect(() => {
@@ -108,7 +110,7 @@ export default function StructurePage({ id }: { id: string }) {
                       <td className="num text-muted">{r.sequence}</td>
                       <td className="font-mono text-xs">{r.code}</td>
                       <td className="font-medium">{r.name}</td>
-                      <td>{catName(r.category_code)}{r.sign === -1 && <span className="ml-1 text-xs text-red-700">(deducted)</span>}</td>
+                      <td>{catName(r.category_code)}{r.sign === -1 && <span className="ml-1 text-xs text-red-700">(deducted)</span>}<RuleNotes rule={r} enabled={data.settings.deductions_enabled} /></td>
                       <td>{describeRule(r)}{cond && <div className="text-xs text-muted">{cond}</div>}</td>
                       <td>{r.on_payslip ? 'Yes' : 'No'}</td>
                       {isDraft && (
@@ -142,9 +144,22 @@ export default function StructurePage({ id }: { id: string }) {
   );
 }
 
+function RuleNotes({ rule: r, enabled }: { rule: Rule; enabled: string[] }) {
+  const off = r.employee_switch !== null && !enabled.includes(r.employee_switch);
+  const treatment = treatmentOf(r);
+  return (
+    <>
+      {off && <div className="mt-0.5"><Badge tone="amber">{deductionLabel(r.employee_switch!)} is off in Settings</Badge></div>}
+      {treatment && <div className="text-xs text-muted">{TREATMENTS.find(t => t.value === treatment)?.label}</div>}
+      {r.deduction_priority !== null && <div className="text-xs text-muted">Order {r.deduction_priority} under the limit</div>}
+    </>
+  );
+}
+
 type RuleForm = {
   sequence: string; code: string; name: string; category_code: string; on_payslip: boolean;
   amount_type: AmountType; base_codes: string; percent_value: string; fixed_amount: string; slab_code: string;
+  employee_switch: boolean; wage_treatment: WageTreatment; deduction_priority: string;
   input_code: string; unit_divisor: string; prorate: boolean; rounding: 'rupee' | 'paise'; deducted: boolean;
   condition_type: ConditionType; condition_base: string; condition_value: string;
 };
@@ -156,6 +171,8 @@ function toForm(r: Rule | null, nextSeq: number): RuleForm {
     percent_value: r?.percent_value?.toString() ?? '', fixed_amount: r?.fixed_amount?.toString() ?? '', slab_code: r?.slab_code ?? '',
     input_code: r?.input_code ?? '', unit_divisor: r?.unit_divisor?.toString() ?? '', prorate: r?.prorate ?? false,
     rounding: r?.rounding ?? 'rupee', deducted: (r?.sign ?? 1) === -1, condition_type: r?.condition_type ?? 'always',
+    employee_switch: r ? r.employee_switch !== null : true, wage_treatment: (r && treatmentOf(r)) ?? 'excluded_allowance',
+    deduction_priority: r ? r.deduction_priority?.toString() ?? '' : '30',
     condition_base: (r?.condition_base ?? []).join(', '), condition_value: r?.condition_value?.toString() ?? '',
   };
 }
@@ -177,6 +194,9 @@ function RuleModal({ rule, onClose, version, rules, categories, slabs, onSaved }
   if (!rule) return null;
   const set = <K extends keyof RuleForm>(k: K, v: RuleForm[K]) => setF(p => ({ ...p, [k]: v }));
   const t = f.amount_type;
+  const deduction = f.category_code === 'DED' && f.deducted;
+  const earning = ['BASIC', 'DA', 'ALW'].includes(f.category_code);
+  const cuttable = t === 'input' || t === 'chit';
   const num = (s: string) => (s.trim() === '' ? null : Number(s));
   const earlier = rules.filter(r => r.sequence < Number(f.sequence || 0) && (rule === 'new' || r.id !== rule.id)).map(r => r.code);
 
@@ -186,6 +206,7 @@ function RuleModal({ rule, onClose, version, rules, categories, slabs, onSaved }
     if (!f.name.trim()) throw new Error('Give the rule a name');
     const seq = Number(f.sequence);
     if (!Number.isInteger(seq) || seq <= 0) throw new Error('The order is a whole number above 0');
+    const input_code = ['input', 'per_unit'].includes(t) ? (f.input_code.trim().toUpperCase() || (t === 'input' ? code : null)) : null;
     const row = {
       sequence: seq, code, name: f.name.trim(), category_code: f.category_code, on_payslip: f.on_payslip,
       amount_type: t,
@@ -193,7 +214,10 @@ function RuleModal({ rule, onClose, version, rules, categories, slabs, onSaved }
       percent_value: ['percent', 'per_unit'].includes(t) ? num(f.percent_value) : null,
       fixed_amount: t === 'fixed' ? num(f.fixed_amount) : null,
       slab_code: t === 'slab' ? f.slab_code || null : null,
-      input_code: ['input', 'per_unit'].includes(t) ? (f.input_code.trim().toUpperCase() || (t === 'input' ? code : null)) : null,
+      input_code,
+      employee_switch: !deduction || !f.employee_switch ? null : t === 'chit' ? 'CHIT' : input_code ?? (t === 'slab' ? f.slab_code || code : code),
+      wage_treatment: earning ? f.wage_treatment : null,
+      deduction_priority: deduction && cuttable ? num(f.deduction_priority) : null,
       unit_divisor: t === 'per_unit' ? num(f.unit_divisor) : null,
       prorate: ['contract', 'fixed'].includes(t) ? f.prorate : false,
       rounding: f.rounding, sign: f.deducted ? -1 : 1,
@@ -219,11 +243,12 @@ function RuleModal({ rule, onClose, version, rules, categories, slabs, onSaved }
         <Field label="Code" hint="Used by other rules"><input className="input font-mono uppercase" value={f.code} onChange={e => set('code', e.target.value)} /></Field>
         <Field label="Order" hint="Lower numbers are worked out first"><input className="input" type="number" min={1} value={f.sequence} onChange={e => set('sequence', e.target.value)} /></Field>
         <Field label="Category">
-          <Select value={f.category_code} onChange={v => { set('category_code', v); if (v === 'DED') set('deducted', true); }}
+          <Select value={f.category_code} onChange={v => setF(p => ({ ...p, category_code: v, deducted: v === 'DED' ? true : p.category_code === 'DED' ? false : p.deducted,
+              wage_treatment: treatmentOf({ category_code: v, wage_treatment: null }) ?? p.wage_treatment }))}
             options={categories.map(c => ({ value: c.code, label: c.name }))} />
         </Field>
         <Field label="Amount">
-          <Select value={t} onChange={v => set('amount_type', v as AmountType)} options={AMOUNT_TYPES.map(a => ({ value: a.value, label: a.label }))} />
+          <Select value={t} onChange={v => setF(p => ({ ...p, amount_type: v as AmountType, ...(v === 'chit' ? { category_code: 'DED', deducted: true, deduction_priority: '10' } : {}) }))} options={AMOUNT_TYPES.map(a => ({ value: a.value, label: a.label }))} />
         </Field>
         <Field label="Rounding">
           <Select value={f.rounding} onChange={v => set('rounding', v as 'rupee' | 'paise')} options={[{ value: 'rupee', label: 'Nearest rupee' }, { value: 'paise', label: 'To the paisa' }]} />
@@ -271,6 +296,27 @@ function RuleModal({ rule, onClose, version, rules, categories, slabs, onSaved }
         <Checkbox label="Deducted from pay" checked={f.deducted} onChange={v => set('deducted', v)} />
         <Checkbox label="Show on the payslip" checked={f.on_payslip} onChange={v => set('on_payslip', v)} />
       </div>
+
+      {(deduction || earning) && (
+        <>
+          <h3 className="mt-4 mb-2 text-xs font-semibold text-muted">{earning ? 'The limit on deductions' : 'Switch and limit'}</h3>
+          {earning && (
+            <Field label="For the deduction limit" hint="Deductions can’t take more than half of a month’s wages. Check these choices with your PF/ESI consultant.">
+              <Select value={f.wage_treatment} onChange={v => set('wage_treatment', v as WageTreatment)} options={TREATMENTS} />
+            </Field>
+          )}
+          {deduction && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {cuttable && (
+                <Field label="Order when it doesn’t all fit" hint="Lower numbers are taken first: chits 10, advances 20, parcel bills 30. Blank = always taken in full.">
+                  <input className="input" type="number" min={1} value={f.deduction_priority} onChange={e => set('deduction_priority', e.target.value)} />
+                </Field>
+              )}
+              <div className="flex items-center"><Checkbox label="Can be switched off for the organisation or an employee" checked={f.employee_switch} onChange={v => set('employee_switch', v)} /></div>
+            </div>
+          )}
+        </>
+      )}
 
       <h3 className="mt-4 mb-2 text-xs font-semibold text-muted">When it applies</h3>
       <FormGrid cols={3}>

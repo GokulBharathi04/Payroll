@@ -6,6 +6,10 @@ insert into auth.users (id, email, aud, role) values
   ('33333333-3333-3333-3333-333333333333', 'owner3@example.com', 'authenticated', 'authenticated'),
   ('44444444-4444-4444-4444-444444444444', 'owner4@example.com', 'authenticated', 'authenticated');
 
+-- The payroll dates: the tests run as if today were the 10th of this month.
+create or replace function private.today_in_india() returns date language sql stable set search_path = '' as $$
+  select (date_trunc('month', now() at time zone 'Asia/Kolkata'))::date + 9 $$;
+
 select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
 set local role authenticated;
 select set_config('test.org', public.create_organisation('Upload kitchen', 'KL')::text, true);

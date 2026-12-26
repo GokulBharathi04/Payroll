@@ -46,3 +46,8 @@
   body { background: white; font-size: 12px; }
   @page { margin: 14mm; }
 }
+
+/* A receipt prints on its own, without the page behind it. */
+@media print {
+  body:has(> .receipt-layer) > #root { display: none; }
+}

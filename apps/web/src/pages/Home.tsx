@@ -9,7 +9,7 @@ import { fmtMonth } from '../lib/payroll';
 import { ErrorNote, Loading } from '../components/ui';
 import { NoPayslips } from './MyPayslips';
 
-// Landing page for people without payroll access: supervisors, front desk, outlet devices and employees.
+// Landing page for people without payroll access: managers, supervisors, front desk, outlet devices and employees.
 export default function Home() {
   const { org, roles, employee, outlets, userEmail } = useOrg();
   return (
@@ -19,12 +19,19 @@ export default function Home() {
       {roles.length > 0 && (
         <p>Your access in {org.name}: {roles.map(r => ROLE_LABELS[r]).join(', ')}.</p>
       )}
-      {roles.includes('supervisor') && <p className="text-muted">Attendance and overtime tools for your outlets will appear here.</p>}
-      {roles.includes('front_desk') && <p className="text-muted">Chit and parcel bill tools will appear here.</p>}
+      {(roles.includes('front_desk') || roles.includes('manager')) && (
+        <p className="flex flex-wrap gap-x-4 gap-y-1">
+          {roles.includes('manager') && <Link to="/staff" className="font-medium text-teal-ink hover:underline">Staff at your outlets</Link>}
+          {roles.includes('front_desk') && <Link to="/chits" className="font-medium text-teal-ink hover:underline">Chits</Link>}
+          {roles.includes('front_desk') && <Link to="/parcel-bills" className="font-medium text-teal-ink hover:underline">Parcel bills</Link>}
+        </p>
+      )}
+      {roles.includes('manager') && <p className="text-muted">Overtime requests for your staff will appear here.</p>}
+      {roles.includes('supervisor') && <p className="text-muted">Attendance and shift tools for your outlets will appear here.</p>}
       {employee && (
         <>
           <p>Employee number {employee.employee_no} · {outletName(outlets, employee.outlet_id)}</p>
-          <p className="text-muted">Your attendance and chits will appear here.</p>
+          <p className="text-muted">Your attendance and leave requests will appear here.</p>
         </>
       )}
     </div>

@@ -3,12 +3,13 @@ import type { EmployeeLink, MemberRow, Organisation, Role } from './types';
 // What the signed-in person can do in one organisation: roles they hold and the employee record linked to them.
 export type OrgAccess = { org: Organisation; roles: Role[]; employee: EmployeeLink | null };
 
-export const ROLE_ORDER: Role[] = ['owner', 'payroll', 'front_desk', 'supervisor', 'device'];
+export const ROLE_ORDER: Role[] = ['owner', 'payroll', 'front_desk', 'manager', 'supervisor', 'device'];
 
 export const ROLE_LABELS: Record<Role, string> = {
   owner: 'Owner',
   payroll: 'Payroll',
   front_desk: 'Front desk',
+  manager: 'Manager',
   supervisor: 'Supervisor',
   device: 'Outlet device',
 };
@@ -31,3 +32,6 @@ export function groupAccess(members: MemberRow[], links: EmployeeLink[]): OrgAcc
 }
 
 export const canRunPayroll = (roles: Role[]) => roles.includes('owner') || roles.includes('payroll');
+
+// Chits and parcel bills.
+export const canRunDesk = (roles: Role[]) => canRunPayroll(roles) || roles.includes('front_desk');

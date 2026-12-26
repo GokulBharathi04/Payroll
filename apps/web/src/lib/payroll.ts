@@ -23,6 +23,7 @@ export const AMOUNT_TYPES: { value: AmountType; label: string; help: string }[] 
   { value: 'percent', label: 'Percentage', help: 'A percentage of other rules or categories.' },
   { value: 'slab', label: 'Slab table', help: 'Looked up in a slab table, such as Professional tax.' },
   { value: 'input', label: 'Entered each month', help: 'An amount typed in for the month: incentive, tips, advance recovery.' },
+  { value: 'chit', label: 'Chit EMIs', help: 'Next month’s chit EMIs set to come off the salary, and any left unpaid.' },
   { value: 'per_unit', label: 'Hours or days × rate', help: 'Overtime: hours entered × a rate worked out from contract amounts.' },
   { value: 'sum', label: 'Total', help: 'Adds up rules or categories, such as gross or net pay.' },
 ];
@@ -37,6 +38,7 @@ export function describeRule(r: Rule): string {
     case 'percent': return `${fmtNum(r.percent_value, 4)}% of ${codes(r.base_codes)}`;
     case 'slab': return `Slab table ${r.slab_code} on ${codes(r.base_codes)}`;
     case 'input': return `Entered for the month (${r.input_code})`;
+    case 'chit': return 'Chit EMIs due next month, and any left unpaid';
     case 'per_unit': return `${r.input_code} × (${codes(r.base_codes)}) ÷ ${fmtNum(r.unit_divisor)} × ${fmtNum(r.percent_value)}%`;
     case 'sum': return `Total of ${codes(r.base_codes)}`;
   }

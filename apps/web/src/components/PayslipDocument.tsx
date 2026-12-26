@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { fmtDate, fmtMoney, fmtNum } from '../lib/format';
 import { fmtMonth, PF_ESI_NOTE, rupeesInWords } from '../lib/payroll';
 import { lastFour } from '../lib/employee';
+import { itemsFor, type LineItem } from '../lib/deductions';
 import type { Employee, Payslip, PayslipLine, WorkedDay } from '../lib/types';
 
 type PrintedSlip = Pick<Payslip, 'period_month' | 'month_days' | 'paid_days' | 'gross' | 'total_deductions' | 'net_pay'>;
@@ -9,8 +10,8 @@ type PrintedSlip = Pick<Payslip, 'period_month' | 'month_days' | 'paid_days' | '
 const EARNING = new Set(['BASIC', 'DA', 'ALW']);
 
 // The payslip as printed. The office page and the employee's own page both show this.
-export function PayslipDocument({ orgName, outletName, employee: e, slip, lines, worked }: {
-  orgName: string; outletName: string; employee: Employee; slip: PrintedSlip; lines: PayslipLine[]; worked: WorkedDay[];
+export function PayslipDocument({ orgName, outletName, employee: e, slip, lines, worked, items = [] }: {
+  orgName: string; outletName: string; employee: Employee; slip: PrintedSlip; lines: PayslipLine[]; worked: WorkedDay[]; items?: LineItem[];
 }) {
   const shown = lines.filter(l => l.on_payslip);
   const earnings = shown.filter(l => EARNING.has(l.category_code));
@@ -52,7 +53,7 @@ export function PayslipDocument({ orgName, outletName, employee: e, slip, lines,
 
       <div className="grid gap-5 sm:grid-cols-2">
         <AmountTable title="Earnings" rows={earnings} totalLabel="Gross pay" total={slip.gross} />
-        <AmountTable title="Deductions" rows={deductions} totalLabel="Total deductions" total={slip.total_deductions}
+        <AmountTable title="Deductions" rows={deductions} totalLabel="Total deductions" total={slip.total_deductions} items={items}
           note="PF and ESI: worked out in a separate system" />
       </div>
 
@@ -78,8 +79,8 @@ function Item({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function AmountTable({ title, rows, totalLabel, total, note }: {
-  title: string; rows: PayslipLine[]; totalLabel: string; total: number | null; note?: string;
+function AmountTable({ title, rows, totalLabel, total, note, items = [] }: {
+  title: string; rows: PayslipLine[]; totalLabel: string; total: number | null; note?: string; items?: LineItem[];
 }) {
   return (
     <div>
@@ -89,8 +90,11 @@ function AmountTable({ title, rows, totalLabel, total, note }: {
           {rows.length === 0 && <tr><td className="py-1 text-muted">None</td></tr>}
           {rows.map(l => (
             <tr key={l.rule_code} className="border-b border-line/70">
-              <td className="py-1.5">{l.name}</td>
-              <td className="py-1.5 text-right tabular-nums">{fmtMoney(l.amount)}</td>
+              <td className="py-1.5">
+                {l.name}
+                {itemsFor(l.rule_code, items).map(i => <ItemLine key={i.item_no} item={i} />)}
+              </td>
+              <td className="py-1.5 text-right align-top tabular-nums">{fmtMoney(l.amount)}</td>
             </tr>
           ))}
           {note && <tr className="border-b border-line/70"><td className="py-1.5 text-xs text-muted" colSpan={2}>{note}</td></tr>}
@@ -100,6 +104,17 @@ function AmountTable({ title, rows, totalLabel, total, note }: {
           </tr>
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// One bill, EMI or carried amount, and what happens to anything that didn't fit this month.
+function ItemLine({ item: i }: { item: LineItem }) {
+  const left = Number(i.amount_carried);
+  return (
+    <div className="text-xs text-muted">
+      {i.label}: <span className="tabular-nums">{fmtMoney(i.amount_taken)}</span>
+      {left > 0 && <>, <span className="tabular-nums">{fmtMoney(left)}</span> {i.source === 'chit' ? 'still due' : 'carried to next month'}</>}
     </div>
   );
 }

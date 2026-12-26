@@ -9,6 +9,10 @@ insert into auth.users (id, email, aud, role) values
   ('ffffffff-ffff-ffff-ffff-ffffffffff1f', 'self-f@example.com', 'authenticated', 'authenticated'),
   ('99999999-9999-9999-9999-999999999919', 'self-g@example.com', 'authenticated', 'authenticated');
 
+-- The payroll dates: the tests run as if today were the 10th of this month.
+create or replace function private.today_in_india() returns date language sql stable set search_path = '' as $$
+  select (date_trunc('month', now() at time zone 'Asia/Kolkata'))::date + 9 $$;
+
 -- Two organisations with sample data: a locked payroll two months ago and a calculated one last month
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa1a","role":"authenticated"}', true);
 set local role authenticated;

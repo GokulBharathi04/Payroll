@@ -1,4 +1,4 @@
-export type Role = 'owner' | 'payroll' | 'front_desk' | 'supervisor' | 'device';
+export type Role = 'owner' | 'payroll' | 'front_desk' | 'manager' | 'supervisor' | 'device';
 
 export type Organisation = { id: string; name: string; state_code: string; login_code: string | null };
 export type MemberRow = { organisation_id: string; role: Role; organisations: Organisation };
@@ -39,7 +39,8 @@ export type StructureVersion = {
   effective_from: string | null; activated_at: string | null;
 };
 
-export type AmountType = 'contract' | 'fixed' | 'percent' | 'slab' | 'input' | 'per_unit' | 'sum';
+export type AmountType = 'contract' | 'fixed' | 'percent' | 'slab' | 'input' | 'per_unit' | 'sum' | 'chit';
+export type WageTreatment = 'wages' | 'excluded_allowance' | 'not_counted';
 export type ConditionType = 'always' | 'base_at_most' | 'base_above';
 
 export type Rule = {
@@ -64,6 +65,9 @@ export type Rule = {
   prorate: boolean;
   rounding: 'rupee' | 'paise';
   sign: 1 | -1;
+  employee_switch: string | null;
+  wage_treatment: WageTreatment | null;
+  deduction_priority: number | null;
 };
 
 export type Category = { code: string; name: string; sort: number };
@@ -84,6 +88,7 @@ export type Payslip = {
   id: string; organisation_id: string; run_id: string; employee_id: string; contract_id: string; version_id: string;
   period_month: string; month_days: number; paid_days: number;
   gross: number | null; total_deductions: number | null; net_pay: number | null; employer_cost: number | null;
+  statutory_wages: number | null; deduction_limit: number | null;
   calculated_at: string | null;
 };
 

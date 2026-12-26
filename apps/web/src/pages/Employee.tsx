@@ -9,6 +9,7 @@ import { navigate } from '../lib/router';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, StatusBadge, useToast } from '../components/ui';
 import { EmployeeForm } from './EmployeeForm';
 import PortalLoginCard from './PortalLoginCard';
+import DeductionsCard from './DeductionsCard';
 import { canRunPayroll } from '../lib/access';
 import { idCardLabel, useFileUrl } from '../lib/files';
 
@@ -105,6 +106,7 @@ export default function EmployeePage({ id }: { id: string }) {
           </dl>
         </Section>
 
+        <DeductionsCard employeeId={emp.id} />
         {canRunPayroll(roles) && <PortalLoginCard employee={emp} onChanged={() => void reload()} />}
       </div>
 
