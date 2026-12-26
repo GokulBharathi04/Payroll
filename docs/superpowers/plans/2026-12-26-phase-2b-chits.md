@@ -45,7 +45,7 @@
 
 ### Task 1: Groups, tickets and dues
 
-**Files:** Create `supabase/migrations/20261226180000_chits.sql`; Test `supabase/tests/database/chits.test.sql`
+**Files:** Create `supabase/migrations/20261226165854_chits.sql`; Test `supabase/tests/database/chits.test.sql`
 
 **Interfaces (produces):** the spec's seven tables; `save_chit_group(p_id, p_organisation_id, p_name, p_registration_no, p_chit_value, p_emi, p_months, p_tickets, p_commission_type, p_commission_value, p_comparison_rate, p_start_month, p_notes) returns uuid`, `set_chit_schedule(p_group_id, p_rows jsonb)` (an array of amounts), `add_chit_ticket(p_group_id, p_ticket_no, p_employee_id, p_name, p_phone, p_default_method) returns uuid`, `remove_chit_ticket(p_ticket_id)`, `delete_chit_group(p_group_id)`, `start_chit_group(p_group_id)`, `close_chit_group(p_group_id)`
 

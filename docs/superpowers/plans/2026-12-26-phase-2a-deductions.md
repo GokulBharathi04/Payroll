@@ -45,7 +45,7 @@
 
 ### Task 1: Switches, parameters and settings
 
-**Files:** Create `supabase/migrations/20261226170000_deductions.sql`; Test `supabase/tests/database/deductions.test.sql`
+**Files:** Create `supabase/migrations/20261226165510_deductions.sql`; Test `supabase/tests/database/deductions.test.sql`
 
 **Interfaces (produces):**
 - Tables `organisation_settings(organisation_id, deductions_enabled text[], chit_desk_due_day int)`, `statutory_parameters(code, effective_from, value, note)`, `employee_deductions(organisation_id, employee_id, code, enabled, effective_from, note, set_by, set_at)`
