@@ -38,7 +38,7 @@ export default function TeamSection() {
                 <tr key={t.user_id}>
                   <td className="font-medium">{t.login}</td>
                   <td>{t.roles.map(r => ROLE_LABELS[r] ?? r).join(', ') || '—'}</td>
-                  <td>{t.roles.includes('supervisor') ? (t.outlet_ids.map(outletName).join(', ') || 'None') : '—'}</td>
+                  <td>{needsOutlets(t.roles) ? (t.outlet_ids.map(outletName).join(', ') || 'None') : '—'}</td>
                   <td>
                     {t.employee_id ? `${t.employee_name ?? ''} (${t.employee_no ?? ''})` : '—'}
                     {hasLeft(t) && <span className="ml-2"><Badge>Left</Badge></span>}
@@ -79,8 +79,8 @@ function RoleChoices({ choices, roles, outletIds, onRoles, onOutlets }: {
           {choices.map(r => <Checkbox key={r} label={ROLE_LABELS[r]} checked={roles.includes(r)} onChange={on => onRoles(toggle(roles, r, on))} />)}
         </div>
       </Field>
-      {roles.includes('supervisor') && (
-        <Field label="Outlets they supervise">
+      {needsOutlets(roles) && (
+        <Field label="Outlets they look after">
           <div className="flex flex-wrap gap-x-4 gap-y-2">
             {outlets.map(o => <Checkbox key={o.id} label={o.name} checked={outletIds.includes(o.id)} onChange={on => onOutlets(toggle(outletIds, o.id, on))} />)}
           </div>
@@ -109,7 +109,7 @@ function AddLoginModal({ open, onClose, onDone }: { open: boolean; onClose: () =
   const save = () => act(async () => {
     if (!value.trim()) throw new Error(kind === 'email' ? 'Enter an email' : 'Enter a username');
     checkRoles(roles, outletIds, false);
-    const outlet_ids = roles.includes('supervisor') ? outletIds : [];
+    const outlet_ids = needsOutlets(roles) ? outletIds : [];
     const r = await manageUsers<{ login: string; temporary_password: string }>({
       action: 'create_office_login', organisation_id: org.id, roles, outlet_ids,
       ...(kind === 'email' ? { email: value.trim() } : { username: value.trim() }),
@@ -151,7 +151,7 @@ function ChangeRolesModal({ login, onClose, onSaved }: { login: TeamLogin | null
 function ChangeRolesForm({ login, onClose, onSaved }: { login: TeamLogin; onClose: () => void; onSaved: () => Promise<void> }) {
   const { org } = useOrg();
   const toast = useToast();
-  // A staff login (linked to an employee) can only be front desk or a supervisor, or have no role.
+  // A staff login (linked to an employee) can only be front desk, a manager or a supervisor, or have no role.
   const staff = login.employee_id !== null;
   const choices = roleChoices(login);
   const [roles, setRoles] = useState<Role[]>(login.roles.filter(r => choices.includes(r)));
@@ -161,7 +161,7 @@ function ChangeRolesForm({ login, onClose, onSaved }: { login: TeamLogin; onClos
     checkRoles(roles, outletIds, staff);
     await run(sb.rpc('set_member_roles', {
       p_organisation_id: org.id, p_user_id: login.user_id, p_roles: roles,
-      p_outlet_ids: roles.includes('supervisor') ? outletIds : [],
+      p_outlet_ids: needsOutlets(roles) ? outletIds : [],
     }));
     toast('Roles saved');
     await onSaved();
@@ -171,7 +171,7 @@ function ChangeRolesForm({ login, onClose, onSaved }: { login: TeamLogin; onClos
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Save</Button></>}>
       <ErrorNote error={error} />
       <div className="flex flex-col gap-3">
-        {staff && <p className="text-sm text-muted">This is an employee login: it can be front desk or a supervisor. With no role ticked they keep their employee login.</p>}
+        {staff && <p className="text-sm text-muted">This is an employee login: it can be front desk, a manager or a supervisor. With no role ticked they keep their employee login.</p>}
         <RoleChoices choices={choices} roles={roles} outletIds={outletIds} onRoles={setRoles} onOutlets={setOutletIds} />
       </div>
     </Modal>

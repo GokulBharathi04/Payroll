@@ -9,6 +9,10 @@ insert into auth.users (id, email, aud, role) values
   ('c1000000-0000-0000-0000-000000000004', 'chit-other@example.com', 'authenticated', 'authenticated'),
   ('c1000000-0000-0000-0000-000000000005', 'chit-super@example.com', 'authenticated', 'authenticated');
 
+-- The payroll dates: the tests run as if today were the 10th of this month.
+create or replace function private.today_in_india() returns date language sql stable set search_path = '' as $$
+  select (date_trunc('month', now() at time zone 'Asia/Kolkata'))::date + 9 $$;
+
 create function pg_temp.sign_in(n int) returns void language sql as $$
   select set_config('request.jwt.claims', format('{"sub":"c1000000-0000-0000-0000-00000000000%s","role":"authenticated"}', n), true);
 $$;

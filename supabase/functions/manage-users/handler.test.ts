@@ -135,7 +135,8 @@ Deno.test('roles and outlets are checked before any user is created', async () =
   const cases: [Record<string, unknown>, string][] = [
     [{ roles: [] }, 'Choose at least one role'],
     [{ roles: 'payroll' }, 'Roles must be a list'],
-    [{ roles: ['manager'] }, 'Unknown role: manager'],
+    [{ roles: ['cook'] }, 'Unknown role: cook'],
+    [{ roles: ['manager'], outlet_ids: [] }, 'A manager needs at least one outlet'],
     [{ roles: ['device'] }, 'Unknown role: device'],
     [{ roles: ['supervisor'], outlet_ids: [] }, 'A supervisor needs at least one outlet'],
     [{ outlet_ids: 'x' }, 'Outlets must be a list'],

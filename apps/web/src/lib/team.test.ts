@@ -53,12 +53,12 @@ const staff: TeamLogin = {
 describe('changing roles', () => {
   it('offers every office role to an office login', () => {
     expect(roleChoices(office)).toEqual(OFFICE_ROLES);
-    expect(OFFICE_ROLES).toEqual(['owner', 'payroll', 'front_desk', 'supervisor']);
+    expect(OFFICE_ROLES).toEqual(['owner', 'payroll', 'front_desk', 'manager', 'supervisor']);
   });
 
-  it('offers only front desk and supervisor to a staff login', () => {
+  it('offers front desk, manager and supervisor to a staff login', () => {
     expect(roleChoices(staff)).toEqual(STAFF_ROLES);
-    expect(STAFF_ROLES).toEqual(['front_desk', 'supervisor']);
+    expect(STAFF_ROLES).toEqual(['front_desk', 'manager', 'supervisor']);
   });
 
   it('needs a role for an office login, but a staff login may have none', () => {
@@ -68,7 +68,8 @@ describe('changing roles', () => {
   });
 
   it('needs outlets for a supervisor', () => {
-    expect(rolesError(['supervisor'], [], true)).toBe('Pick the outlets this supervisor looks after');
+    expect(rolesError(['supervisor'], [], true)).toBe('Pick the outlets they look after');
+    expect(rolesError(['manager'], [], false)).toBe('Pick the outlets they look after');
     expect(rolesError(['supervisor'], ['o1'], true)).toBeNull();
   });
 });

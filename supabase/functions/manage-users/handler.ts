@@ -18,7 +18,7 @@ export type Result = { status: number; body: Record<string, unknown> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STAFF_DOMAIN = /@payroll\.local$/i;
-const OFFICE_ROLES = ['owner', 'payroll', 'front_desk', 'supervisor'];
+const OFFICE_ROLES = ['owner', 'payroll', 'front_desk', 'manager', 'supervisor'];
 const GENERIC = 'Something went wrong. Try again.';
 
 // Every login made here carries this marker: the database refuses other @payroll.local logins.
@@ -92,6 +92,9 @@ export async function handle(body: unknown, deps: Deps): Promise<Result> {
         const outlets = uuidList(input.outlet_ids, 'Outlets');
         if (roles.includes('supervisor') && outlets.length === 0) {
           return fail(400, 'A supervisor needs at least one outlet');
+        }
+        if (roles.includes('manager') && outlets.length === 0) {
+          return fail(400, 'A manager needs at least one outlet');
         }
 
         let login: string;

@@ -918,6 +918,37 @@ begin
   end if;
 end $$;
 
+-- Creates a payroll run without looking at the date; public.create_payroll_run does that. Sample data builds past months.
+create function private.build_payroll_run(p_organisation_id uuid, p_outlet_id uuid, p_period_month date)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_month date := date_trunc('month', p_period_month)::date;
+  v_id    uuid;
+begin
+  perform private.assert_payroll_access(p_organisation_id);
+  if p_outlet_id is not null and not exists (
+    select 1 from public.outlets o where o.id = p_outlet_id and o.organisation_id = p_organisation_id) then
+    raise exception 'Outlet not found';
+  end if;
+  if exists (select 1 from public.payroll_runs r
+             where r.organisation_id = p_organisation_id and r.period_month = v_month
+               and r.outlet_id is not distinct from p_outlet_id) then
+    raise exception 'A payroll for this month already exists';
+  end if;
+
+  insert into public.payroll_runs (organisation_id, outlet_id, period_month, run_no, created_by)
+  values (p_organisation_id, p_outlet_id, v_month,
+          'PAY-' || to_char(v_month, 'YYYY-MM') || '-' || lpad(private.next_no(p_organisation_id, 'payroll_run')::text, 3, '0'),
+          (select auth.uid()))
+  returning id into v_id;
+
+  if private.add_run_payslips(v_id) = 0 then
+    raise exception 'No one to pay for this month: no employee has a contract covering it';
+  end if;
+  perform public.calculate_payroll_run(v_id);
+  return v_id;
+end $$;
+
 create or replace function public.load_sample_data(p_organisation_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -1025,7 +1056,7 @@ begin
   end loop;
 
   -- Two months ago: calculated, approved and locked
-  v_run := public.create_payroll_run(p_organisation_id, null, v_month1);
+  v_run := private.build_payroll_run(p_organisation_id, null, v_month1);
   perform private.sample_month(v_run, 'Rajesh Kumar',   0, 10, '{"INCENTIVE":1500,"PARCEL":600}');
   perform private.sample_month(v_run, 'Suresh Babu',    1,  6, '{"PARCEL":600}');
   perform private.sample_month(v_run, 'Fathima Rahman', 0,  0, '{"TIP_SHARE":1200,"PARCEL":600}');
@@ -1038,7 +1069,7 @@ begin
   perform public.lock_payroll_run(v_run);
 
   -- Last month: calculated, ready to review
-  v_run := public.create_payroll_run(p_organisation_id, null, v_month2);
+  v_run := private.build_payroll_run(p_organisation_id, null, v_month2);
   perform private.sample_month(v_run, 'Rajesh Kumar',   0, 12, '{"INCENTIVE":2000,"PARCEL":600}');
   perform private.sample_month(v_run, 'Anitha Menon',   1,  0, '{"INCENTIVE":3000}');
   perform private.sample_month(v_run, 'Suresh Babu',    0,  8, '{"PARCEL":600}');
@@ -1074,7 +1105,8 @@ begin
   for f in select p.oid::regprocedure as sig, n.nspname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
            where (n.nspname = 'private' and p.proname in ('chit_due_left', 'chit_month_no', 'chit_holder_at', 'chit_commission',
                     'chit_cash_in_hand', 'chit_payroll_status', 'chit_ticket_changed', 'chit_group_for', 'chit_group_for_ticket',
-                    'check_chit_holder', 'chit_group_read', 'chit_salary_dues', 'chit_employee_left', 'sample_deduction_rules'))
+                    'check_chit_holder', 'chit_group_read', 'chit_salary_dues', 'chit_employee_left', 'sample_deduction_rules',
+                    'build_payroll_run'))
               or (n.nspname = 'public' and p.proname in ('save_chit_group', 'delete_chit_group', 'set_chit_schedule', 'add_chit_ticket',
                     'remove_chit_ticket', 'start_chit_group', 'close_chit_group', 'record_chit_draw', 'void_chit_draw',
                     'record_chit_payment', 'void_chit_payment', 'set_chit_method', 'transfer_chit_ticket', 'close_chit_ticket',

@@ -35,8 +35,8 @@ insert into public.member_outlets (organisation_id, user_id, outlet_id)
 values (current_setting('test.org_a')::uuid, '99999999-9999-9999-9999-999999999909', current_setting('test.beach_a')::uuid);
 
 select throws_ok(
-  $$ insert into public.organisation_members values (current_setting('test.org_a')::uuid, 'dddddddd-dddd-dddd-dddd-dddddddddd0d', 'manager') $$,
-  '23514', null, 'manager is no longer a role');
+  $$ insert into public.organisation_members values (current_setting('test.org_a')::uuid, 'dddddddd-dddd-dddd-dddd-dddddddddd0d', 'cook') $$,
+  '23514', null, 'only known roles are stored');
 
 -- As owner A
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a","role":"authenticated"}', true);
@@ -54,8 +54,8 @@ select throws_ok(
        '{supervisor}', array[current_setting('test.main_b')::uuid]) $$,
   'That outlet isn''t in this organisation');
 select throws_ok(
-  $$ select public.set_member_roles(current_setting('test.org_a')::uuid, 'cccccccc-cccc-cccc-cccc-cccccccccc0c', '{manager}', '{}') $$,
-  'Unknown role: manager');
+  $$ select public.set_member_roles(current_setting('test.org_a')::uuid, 'cccccccc-cccc-cccc-cccc-cccccccccc0c', '{cook}', '{}') $$,
+  'Unknown role: cook');
 select throws_ok(
   $$ select public.set_member_roles(current_setting('test.org_a')::uuid, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa0a', '{payroll}', '{}') $$,
   'An organisation needs at least one owner');
@@ -169,10 +169,10 @@ select lives_ok(
   'a staff login can be a supervisor');
 select throws_ok(
   $$ select public.set_member_roles(current_setting('test.org_a')::uuid, 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e', '{owner}', '{}') $$,
-  'Staff logins can only be supervisors or front desk');
+  'Staff logins can only be managers, supervisors or front desk');
 select throws_ok(
   $$ select public.set_member_roles(current_setting('test.org_a')::uuid, 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e', '{payroll,front_desk}', '{}') $$,
-  'Staff logins can only be supervisors or front desk');
+  'Staff logins can only be managers, supervisors or front desk');
 select lives_ok(
   $$ select public.set_member_roles(current_setting('test.org_a')::uuid, 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e', '{}', '{}') $$,
   'every role can be taken off a staff login');
@@ -196,7 +196,7 @@ select results_eq(
   'a login of someone who has left still shows their employee record');
 select throws_ok(
   $$ select public.set_member_roles(current_setting('test.org_a')::uuid, 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0e', '{owner}', '{}') $$,
-  'Staff logins can only be supervisors or front desk', 'someone who has left can''t become an owner either');
+  'Staff logins can only be managers, supervisors or front desk', 'someone who has left can''t become an owner either');
 
 select * from finish();
 rollback;
