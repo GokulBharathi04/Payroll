@@ -45,8 +45,8 @@
 - `private.link_job_roles(p_organisation_id uuid)` makes roles from designations and links employees; run by the migration and by `load_sample_data`
 - `add_employee(p_outlet_id uuid, p_full_name text, p_job_role_id uuid, p_date_of_joining date, p_phone text) returns text`
 
-- [ ] Tests: designations become roles; a rename and a department change reach employees; picking a role fills both fields; a second "cook" is refused; a manager reads roles and can't write them; an employee reads only their own; another organisation sees none.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: designations become roles; a rename and a department change reach employees; picking a role fills both fields; a second "cook" is refused; a manager reads roles and can't write them; an employee reads only their own; another organisation sees none.
+- [x] Fail, implement, pass, commit.
 
 ### Task 2: Assignments, transfers and the payslip outlet
 
@@ -59,8 +59,8 @@
 - `labour_cost_by_outlet(p_organisation_id uuid, p_month date) returns table(outlet_id, payslips, gross, employer_cost, is_final)`
 - `outlet_staff` + `visiting_until date`
 
-- [ ] Tests: each Review Focus line; temporary overlap refused; ending early; approved month refused; front desk and manager refused; labour cost adds up to the month's total.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: each Review Focus line; temporary overlap refused; ending early; approved month refused; front desk and manager refused; labour cost adds up to the month's total.
+- [x] Fail, implement, pass, commit.
 
 ### Task 3: Screens
 
@@ -68,4 +68,4 @@
 
 **Interfaces (produces):** `assignmentState(a, today): 'past' | 'current' | 'future'`
 
-- [ ] vitest for the helper, fail, implement, pass. Settings > Job roles; role picker on both employee forms; Outlets card with Transfer and Reassign for some days; labour cost by outlet on Overview; payslips show their own outlet. `npm run build`, browser walk as owner, manager and employee, commit.
+- [x] vitest for the helper, fail, implement, pass. Settings > Job roles; role picker on both employee forms; Outlets card with Transfer and Reassign for some days; labour cost by outlet on Overview; payslips show their own outlet. `npm run build`, browser walk as owner, manager and employee, commit.

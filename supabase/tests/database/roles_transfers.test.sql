@@ -120,7 +120,7 @@ select throws_like($$ select public.transfer_employee(pg_temp.v('suresh'), pg_te
 select throws_like($$ select public.transfer_employee(pg_temp.v('vinod'), pg_temp.v('main'), pg_temp.d(-2, 20), null) $$, '%already approved%', 'not in a month already paid');
 select throws_like($$ select public.transfer_employee(pg_temp.v('suresh'), null, pg_temp.d(0, 1), null) $$, '%outlet%', 'an outlet is needed');
 select throws_like($$ select public.transfer_employee(pg_temp.v('suresh'), pg_temp.v('main'), null, null) $$, '%date%', 'and a date');
-select throws_like($$ select public.transfer_employee(pg_temp.v('suresh'), pg_temp.v('other_outlet'), pg_temp.d(0, 1), null) $$, '%outlet%', 'another organisation''s outlet is refused');
+select throws_like($$ select public.transfer_employee(pg_temp.v('suresh'), pg_temp.v('other_outlet'), pg_temp.d(0, 1), null) $$, 'Choose an outlet', 'another organisation''s outlet is refused');
 select throws_ok($$ select public.transfer_employee(pg_temp.v('other_emp'), pg_temp.v('main'), pg_temp.d(0, 1), null) $$, '42501', null, 'and its employees');
 
 -- A transfer dated on the start day corrects the outlet and the state of work
@@ -209,6 +209,15 @@ select results_eq($$ select outlet_id, kind, effective_from, effective_to from p
   $$ values (pg_temp.v('chennai'), 'temporary', pg_temp.d(0, 20), pg_temp.d(0, 21)), (pg_temp.v('beach'), 'home', pg_temp.d(1, 2), null::date) $$, 'an employee sees their coming moves');
 select is((select count(*)::int from public.employee_assignments), 0, 'but not the history or its reasons');
 
+-- Transferred to the outlet they were already helping out at
+select pg_temp.sign_in(1);
+select public.reassign_employee(pg_temp.v('suresh'), pg_temp.v('beach'), pg_temp.d(0, 9), pg_temp.d(0, 12), null);
+select public.transfer_employee(pg_temp.v('suresh'), pg_temp.v('beach'), pg_temp.d(0, 8), null);
+select pg_temp.sign_in(2);
+select results_eq($$ select visiting_until from public.outlet_staff(pg_temp.v('org')) where full_name = 'Suresh Babu' $$, $$ values (null::date) $$, 'someone transferred to where they were helping out is listed once');
+select pg_temp.sign_in(1);
+select public.cancel_transfer((select id from public.employee_assignments where employee_id = pg_temp.v('suresh') and kind = 'home' and effective_to is null));
+
 -- ---------------------------------------------------------------------------
 -- Labour cost by outlet
 -- ---------------------------------------------------------------------------
@@ -222,6 +231,26 @@ select pg_temp.sign_in(2);
 select is((select count(*)::int from public.labour_cost_by_outlet(pg_temp.v('org'), pg_temp.d(-1, 1))), 0, 'and so is a manager''s own organisation''s');
 select pg_temp.sign_in(3);
 select is((select count(*)::int from public.labour_cost_by_outlet(pg_temp.v('org'), pg_temp.d(-2, 1))), 0, 'or an employee''s');
+
+-- Approved but not locked: nothing about that month moves
+select pg_temp.sign_in(1);
+select public.transfer_employee(pg_temp.v('suresh'), pg_temp.v('beach'), pg_temp.d(-1, 20), null);
+select set_config('test.visit', public.reassign_employee(pg_temp.v('suresh'), pg_temp.v('main'), pg_temp.d(-1, 25), pg_temp.d(0, 5), null)::text, true);
+select public.approve_payroll_run(pg_temp.v('last'));
+select throws_like($$ select public.transfer_employee(pg_temp.v('suresh'), pg_temp.v('main'), pg_temp.d(-1, 28), null) $$, '%already approved%', 'an approved month refuses a transfer');
+select throws_like($$ select public.cancel_transfer((select id from public.employee_assignments where employee_id = pg_temp.v('suresh') and kind = 'home' and effective_to is null)) $$, '%already approved%', 'and cancelling one');
+select throws_like($$ select public.end_assignment(pg_temp.v('visit'), pg_temp.d(-1, 26)) $$, '%already approved%', 'and ending a visit in it');
+select lives_ok($$ select public.end_assignment(pg_temp.v('visit'), pg_temp.d(0, 2)) $$, 'but later days can still change');
+
+-- Employees aren't told they are helping out at what is now their home outlet
+select public.reassign_employee(pg_temp.v('arun'), pg_temp.v('beach'), pg_temp.d(0, 28), pg_temp.d(1, 3), null);
+select pg_temp.sign_in(3);
+select is((select count(*)::int from public.my_outlet_moves() where outlet_id = pg_temp.v('beach')), 1, 'only the move home shows');
+
+select pg_temp.sign_in(1);
+update public.job_roles set is_active = false where title = 'Captain';
+select pg_temp.sign_in(2);
+select throws_like($$ select public.add_employee(pg_temp.v('beach'), 'X', (select id from public.job_roles where title = 'Captain'), current_date, null) $$, '%role from the list%', 'a role switched off can''t be given');
 
 select * from finish();
 rollback;

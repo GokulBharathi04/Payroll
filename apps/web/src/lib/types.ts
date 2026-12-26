@@ -12,7 +12,8 @@ export type Employee = {
   outlet_id: string;
   employee_no: string;
   full_name: string;
-  designation: string | null;
+  job_role_id: string | null;
+  designation: string | null;   // copied from the job role
   department: string | null;
   state_code: string;
   date_of_joining: string;
@@ -78,6 +79,11 @@ export type Contract = {
   pay_basis: 'monthly' | 'daily'; contract_components: Component[];
 };
 
+export type JobRole = {
+  id: string; organisation_id: string; title: string; department: string | null; description: string | null;
+  responsibilities: string | null; default_structure_id: string | null; is_active: boolean;
+};
+
 export type RunStatus = 'draft' | 'calculated' | 'approved' | 'locked';
 export type PayrollRun = {
   id: string; organisation_id: string; outlet_id: string | null; period_month: string; run_no: string;
@@ -85,7 +91,7 @@ export type PayrollRun = {
 };
 
 export type Payslip = {
-  id: string; organisation_id: string; run_id: string; employee_id: string; contract_id: string; version_id: string;
+  id: string; organisation_id: string; outlet_id: string; run_id: string; employee_id: string; contract_id: string; version_id: string;
   period_month: string; month_days: number; paid_days: number;
   gross: number | null; total_deductions: number | null; net_pay: number | null; employer_cost: number | null;
   statutory_wages: number | null; deduction_limit: number | null;

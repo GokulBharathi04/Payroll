@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import { sb, run } from '../lib/supabase';
 import { useLoad, useAction } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtMoney, fmtNum, toNum } from '../lib/format';
 import { fmtMonth, PF_ESI_NOTE } from '../lib/payroll';
 import type { Employee, Payslip, PayrollRun } from '../lib/types';
-import { Button, ErrorNote, Loading, Notice, PageHeader, Section, Stat, StatusBadge, useToast } from '../components/ui';
+import { Badge, Button, DataTable, ErrorNote, Loading, Notice, PageHeader, Section, Select, Stat, StatusBadge, useToast } from '../components/ui';
 import { Link, navigate } from '../lib/router';
 
 type RunWithSlips = PayrollRun & { payslips: Pick<Payslip, 'gross' | 'net_pay' | 'total_deductions'>[] };
+
+type OutletCost = { outlet_id: string; payslips: number; gross: number; employer_cost: number; is_final: boolean };
 
 export default function Overview() {
   const { org, outlets, reloadOrg } = useOrg();
@@ -88,7 +91,36 @@ export default function Overview() {
         </Section>
       )}
 
+      {data.runs.length > 0 && <LabourCost key={data.runs[0].id} months={Array.from(new Set(data.runs.map(r => r.period_month)))} />}
+
       <Notice>{PF_ESI_NOTE}</Notice>
     </>
+  );
+}
+
+// What each outlet's staff cost in a month, by the outlet each payslip belongs to.
+function LabourCost({ months }: { months: string[] }) {
+  const { org, outlets } = useOrg();
+  const [month, setMonth] = useState(months[0]);
+  const { data, error } = useLoad(() =>
+    run<OutletCost[]>(sb.rpc('labour_cost_by_outlet', { p_organisation_id: org.id, p_month: month })), [org.id, month]);
+  const rows = [...(data ?? [])].sort((a, b) => toNum(b.employer_cost) - toNum(a.employer_cost));
+  const total = (k: 'payslips' | 'gross' | 'employer_cost') => rows.reduce((s, r) => s + toNum(r[k]), 0);
+  return (
+    <Section title="Labour cost by outlet" subtitle="Each payslip counts at the home outlet on the last day of the month"
+      actions={<Select className="w-44" value={month} onChange={setMonth} options={months.map(m => ({ value: m, label: fmtMonth(m) }))} />}>
+      <ErrorNote error={error} />
+      {!data ? !error && <Loading /> : (
+        <DataTable rows={rows} rowKey={r => r.outlet_id} empty="No payslips for this month"
+          columns={[
+            { label: 'Outlet', render: r => <span className="font-medium">{outletName(outlets, r.outlet_id)}</span> },
+            { label: 'Staff', num: true, render: r => r.payslips },
+            { label: 'Gross', num: true, render: r => fmtMoney(r.gross) },
+            { label: 'Cost', num: true, render: r => <span className="font-medium">{fmtMoney(r.employer_cost)}</span> },
+            { label: 'Status', render: r => r.is_final ? <Badge tone="green">Final</Badge> : <Badge tone="amber">Not approved yet</Badge> },
+          ]}
+          footer={<tr className="font-semibold"><td>Total</td><td className="num">{total('payslips')}</td><td className="num">{fmtMoney(total('gross'))}</td><td className="num">{fmtMoney(total('employer_cost'))}</td><td /></tr>} />
+      )}
+    </Section>
   );
 }

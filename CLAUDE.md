@@ -68,6 +68,20 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   cancelled with a reason, never deleted. `record_chit_draw` raises `PC001` when cash in hand doesn't cover the chit.
 - `import_chit_sheet` brings in a chit that is already running, from a CSV, all rows or none.
 
+## Job roles and outlets
+
+- `job_roles` is the list of designations. `employees.designation` and `department` are copies kept in step by triggers;
+  set `job_role_id`, never the copies. `load_sample_data` makes roles from the designations it types.
+- `employee_assignments` records where someone works: `home` (never overlapping, from the joining date) and `temporary`
+  days elsewhere. Owner and payroll change it only through `transfer_employee`, `cancel_transfer`, `reassign_employee` and
+  `end_assignment`, which refuse dates in a month already approved for that person.
+- `employees.outlet_id` is only the current home outlet; `private.apply_due_transfers` moves it on the day for future
+  transfers (pg_cron, 00:05 India time). For a given date use `private.home_outlet_on`.
+- `payslips.outlet_id` is the home outlet on the last day of the month (or the leaving date), or the run's outlet for a
+  payroll of one outlet. `labour_cost_by_outlet` adds up by it; phase 4 will split it by days worked.
+- `outlet_staff` lists people helping out too (`visiting_until`). Employees see their coming moves without the reason
+  through `my_outlet_moves`.
+
 ## Employee files and uploads
 
 - Photo and ID card files are in the private storage bucket `employee-files` at

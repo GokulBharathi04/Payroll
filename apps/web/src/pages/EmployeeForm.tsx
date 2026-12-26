@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sb, run } from '../lib/supabase';
-import { useAction } from '../lib/hooks';
-import { useOrg } from '../lib/org';
+import { useAction, useLoad } from '../lib/hooks';
+import { useOrg, outletName } from '../lib/org';
 import { isoDay } from '../lib/format';
 import { STATES } from '../lib/payroll';
-import type { Employee, IdCardType } from '../lib/types';
+import type { Employee, IdCardType, JobRole } from '../lib/types';
+import { roleLabel } from '../lib/jobRoles';
 import { checkFile, ID_CARD_OPTIONS, ID_CARD_TYPES, idCardLabel, PHOTO_TYPES, removeEmployeeFile, uploadEmployeeFile, useFileUrl } from '../lib/files';
 import { Button, Checkbox, ErrorNote, Field, FormGrid, Modal, Select } from '../components/ui';
 
 type Form = {
-  full_name: string; designation: string; department: string; outlet_id: string; state_code: string;
+  full_name: string; job_role_id: string; outlet_id: string; state_code: string;
   date_of_joining: string; date_of_leaving: string; phone: string; pan: string; uan: string; esi_no: string;
   bank_account: string; ifsc: string; is_active: boolean; id_card_type: IdCardType | '';
 };
 
 const blank = (outletId: string, state: string): Form => ({
-  full_name: '', designation: '', department: '', outlet_id: outletId, state_code: state,
+  full_name: '', job_role_id: '', outlet_id: outletId, state_code: state,
   date_of_joining: isoDay(), date_of_leaving: '', phone: '', pan: '', uan: '', esi_no: '', bank_account: '', ifsc: '', is_active: true, id_card_type: '',
 });
 
@@ -26,6 +27,8 @@ export function EmployeeForm({ open, onClose, onSaved, employee }: {
   const { org, outlets } = useOrg();
   const [f, setF] = useState<Form>(blank('', org.state_code));
   const { busy, error, setError, act } = useAction();
+  const { data: jobRoles, error: rolesError } = useLoad(async () => open
+    ? run<JobRole[]>(sb.from('job_roles').select('*').eq('organisation_id', org.id).order('title')) : [], [open, org.id]);
   // Files chosen in this form; `remove…` clears the saved file.
   const [photo, setPhoto] = useState<File | null>(null);
   const [idCard, setIdCard] = useState<File | null>(null);
@@ -36,7 +39,7 @@ export function EmployeeForm({ open, onClose, onSaved, employee }: {
     if (!open) return;
     if (employee) {
       setF({
-        full_name: employee.full_name, designation: employee.designation ?? '', department: employee.department ?? '',
+        full_name: employee.full_name, job_role_id: employee.job_role_id ?? '',
         outlet_id: employee.outlet_id, state_code: employee.state_code, date_of_joining: employee.date_of_joining,
         date_of_leaving: employee.date_of_leaving ?? '', phone: employee.phone ?? '', pan: employee.pan ?? '',
         uan: employee.uan ?? '', esi_no: employee.esi_no ?? '', bank_account: employee.bank_account ?? '',
@@ -66,7 +69,7 @@ export function EmployeeForm({ open, onClose, onSaved, employee }: {
     if (!f.full_name.trim()) throw new Error('Enter the employee’s name');
     if (!f.outlet_id) throw new Error('Choose an outlet');
     const common = {
-      full_name: f.full_name.trim(), designation: opt(f.designation), department: opt(f.department), outlet_id: f.outlet_id,
+      full_name: f.full_name.trim(), job_role_id: f.job_role_id || null,
       state_code: f.state_code, date_of_joining: f.date_of_joining, phone: opt(f.phone), pan: opt(f.pan.toUpperCase()),
       uan: opt(f.uan), esi_no: opt(f.esi_no), bank_account: opt(f.bank_account), ifsc: opt(f.ifsc.toUpperCase()),
       id_card_type: f.id_card_type || null,
@@ -76,7 +79,7 @@ export function EmployeeForm({ open, onClose, onSaved, employee }: {
       await saveFiles(employee.id, employee);
       onSaved(employee.id);
     } else {
-      const row = await run<{ id: string }>(sb.from('employees').insert({ ...common, organisation_id: org.id }).select('id').single());
+      const row = await run<{ id: string }>(sb.from('employees').insert({ ...common, outlet_id: f.outlet_id, organisation_id: org.id }).select('id').single());
       await saveFiles(row.id, null);
       onSaved(row.id);
     }
@@ -95,15 +98,18 @@ export function EmployeeForm({ open, onClose, onSaved, employee }: {
   return (
     <Modal open={open} size="lg" title={employee ? `Edit ${employee.full_name}` : 'Add employee'} onClose={onClose}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>{employee ? 'Save' : 'Add and set pay'}</Button></>}>
-      <ErrorNote error={error} />
+      <ErrorNote error={error ?? rolesError} />
       <FormGrid cols={2}>
         <Field label="Full name"><input className="input" value={f.full_name} onChange={e => set('full_name', e.target.value)} autoFocus /></Field>
-        <Field label="Outlet">
-          <Select value={f.outlet_id} onChange={v => set('outlet_id', v)} placeholder="Choose"
-            options={outlets.filter(o => o.is_active || o.id === f.outlet_id).map(o => ({ value: o.id, label: o.name }))} />
+        <Field label="Outlet" hint={employee && 'To change it, use Transfer on their page'}>
+          {employee ? <input className="input" value={outletName(outlets, employee.outlet_id)} disabled />
+            : <Select value={f.outlet_id} onChange={v => set('outlet_id', v)} placeholder="Choose"
+                options={outlets.filter(o => o.is_active).map(o => ({ value: o.id, label: o.name }))} />}
         </Field>
-        <Field label="Designation"><input className="input" value={f.designation} onChange={e => set('designation', e.target.value)} placeholder="Cook, steward, cashier…" /></Field>
-        <Field label="Department"><input className="input" value={f.department} onChange={e => set('department', e.target.value)} placeholder="Kitchen, service…" /></Field>
+        <Field label="Job role" hint="Add or change roles in Settings">
+          <Select value={f.job_role_id} onChange={v => set('job_role_id', v)} placeholder="None"
+            options={(jobRoles ?? []).filter(r => r.is_active || r.id === f.job_role_id).map(r => ({ value: r.id, label: roleLabel(r) }))} />
+        </Field>
         <Field label="Date of joining"><input className="input" type="date" value={f.date_of_joining} onChange={e => set('date_of_joining', e.target.value)} /></Field>
         <Field label="State of work" hint="Decides Professional tax">
           <Select value={f.state_code} onChange={v => set('state_code', v)} options={STATES.map(s => ({ value: s.code, label: s.name }))} />

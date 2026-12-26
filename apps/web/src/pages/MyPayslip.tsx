@@ -9,7 +9,7 @@ import { PayslipDocument } from '../components/PayslipDocument';
 import type { LineItem } from '../lib/deductions';
 import { isNativeApp } from '../lib/platform';
 
-type Slip = Pick<Payslip, 'id' | 'period_month' | 'month_days' | 'paid_days' | 'gross' | 'total_deductions' | 'net_pay'>;
+type Slip = Pick<Payslip, 'id' | 'outlet_id' | 'period_month' | 'month_days' | 'paid_days' | 'gross' | 'total_deductions' | 'net_pay'>;
 type Data = { slip: Slip; person: Employee; lines: PayslipLine[]; worked: WorkedDay[]; items: LineItem[] } | { slip: null };
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -20,7 +20,7 @@ export default function MyPayslip({ id, employee }: { id: string; employee: Empl
   const { data, error, loading } = useLoad<Data>(async () => {
     if (!UUID.test(id)) return { slip: null };
     const slip = await run<Slip | null>(sb.from('payslips')
-      .select('id, period_month, month_days, paid_days, gross, total_deductions, net_pay')
+      .select('id, outlet_id, period_month, month_days, paid_days, gross, total_deductions, net_pay')
       .eq('id', id).eq('employee_id', employee.id).maybeSingle());
     if (!slip) return { slip: null };
     const [person, lines, worked, items] = await Promise.all([
@@ -46,7 +46,7 @@ export default function MyPayslip({ id, employee }: { id: string; employee: Empl
         <PageHeader back={{ to: '/my/payslips', label: 'Payslips' }} title={`Payslip for ${fmtMonth(slip.period_month)}`}
           actions={!isNativeApp() && <Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>} />
       </div>
-      <PayslipDocument orgName={org.name} outletName={outletName(outlets, person.outlet_id)}
+      <PayslipDocument orgName={org.name} outletName={outletName(outlets, slip.outlet_id)}
         employee={person} slip={slip} lines={lines} worked={worked} items={items} />
     </>
   );

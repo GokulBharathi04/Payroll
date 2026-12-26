@@ -49,7 +49,7 @@ export default function PayslipPage({ id }: { id: string }) {
         )}
       </div>
 
-      <PayslipDocument orgName={org.name} outletName={outletName(outlets, e.outlet_id)} employee={e} slip={slip} lines={lines} worked={worked} items={items} />
+      <PayslipDocument orgName={org.name} outletName={outletName(outlets, slip.outlet_id)} employee={e} slip={slip} lines={lines} worked={worked} items={items} />
 
       <div className="mx-auto mt-5 max-w-3xl print:hidden">
         <button type="button" className="text-sm font-medium text-teal-ink hover:underline" onClick={() => setShowWorking(s => !s)}>

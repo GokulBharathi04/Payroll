@@ -4,19 +4,28 @@ import { useFileUrl } from '../lib/files';
 import { useOrg, outletName } from '../lib/org';
 import { lastFour } from '../lib/employee';
 import { fmtDate } from '../lib/format';
-import type { Employee, EmployeeLink } from '../lib/types';
-import { ErrorNote, Loading, PageHeader } from '../components/ui';
+import type { OutletMove } from '../lib/assignments';
+import type { Employee, EmployeeLink, JobRole } from '../lib/types';
+import { ErrorNote, Loading, PageHeader, Section } from '../components/ui';
 
 // The employee's own details, read only.
 export default function MyProfile({ employee }: { employee: EmployeeLink }) {
   const { outlets } = useOrg();
-  const { data: e, error, loading } = useLoad(
-    () => run<Employee>(sb.from('employees').select('*').eq('id', employee.id).single()), [employee.id]);
+  const { data, error, loading } = useLoad(async () => {
+    const [e, moves] = await Promise.all([
+      run<Employee & { job_roles: Pick<JobRole, 'description' | 'responsibilities'> | null }>(
+        sb.from('employees').select('*, job_roles(description, responsibilities)').eq('id', employee.id).single()),
+      run<OutletMove[]>(sb.rpc('my_outlet_moves')),
+    ]);
+    return { e, moves };
+  }, [employee.id]);
+  const e = data?.e;
   const photo = useFileUrl(e?.photo_path);
 
   if (loading && !e) return <Loading />;
   if (error) return <ErrorNote error={error} />;
-  if (!e) return null;
+  if (!data || !e) return null;
+  const duties = e.job_roles?.responsibilities?.split('\n').map(s => s.trim()).filter(Boolean) ?? [];
 
   const rows: [string, string][] = [
     ['Name', e.full_name],
@@ -46,6 +55,22 @@ export default function MyProfile({ employee }: { employee: EmployeeLink }) {
           ))}
         </dl>
       </div>
+      {data.moves.length > 0 && (
+        <Section title="Other outlets" className="mt-4">
+          <ul className="flex flex-col gap-1 text-sm">
+            {data.moves.map((m, i) => (
+              <li key={i}>{m.kind === 'home' ? `You move to ${outletName(outlets, m.outlet_id)} on ${fmtDate(m.effective_from)}`
+                : `You work at ${outletName(outlets, m.outlet_id)} from ${fmtDate(m.effective_from)} to ${fmtDate(m.effective_to)}`}</li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {(e.job_roles?.description || duties.length > 0) && (
+        <Section title="Your job" className="mt-4">
+          {e.job_roles?.description && <p className="text-sm whitespace-pre-line">{e.job_roles.description}</p>}
+          {duties.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm">{duties.map((d, i) => <li key={i}>{d}</li>)}</ul>}
+        </Section>
+      )}
       <p className="mt-4 text-sm text-muted">To change any of these, ask your payroll team.</p>
     </>
   );

@@ -9,7 +9,7 @@ import type { Employee, Payslip, PayslipInput, PayslipLine, PayrollRun, Rule, Wo
 import { Link, navigate } from '../lib/router';
 import { Button, ErrorNote, Field, Loading, Modal, Notice, PageHeader, Stat, StatusBadge, useToast } from '../components/ui';
 
-type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'outlet_id' | 'bank_account' | 'ifsc'> };
+type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'bank_account' | 'ifsc'> };
 type InputDef = { code: string; name: string; hint?: string };
 type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'switched_off' | 'no_parcel_rule' | 'no_chit_rule'; amount: number };
 
@@ -32,7 +32,7 @@ export default function RunPage({ id }: { id: string }) {
   const { data, error, loading, reload } = useLoad(async () => {
     const runRow = await run<PayrollRun>(sb.from('payroll_runs').select('*').eq('id', id).single());
     const slips = await run<Slip[]>(sb.from('payslips')
-      .select('*, employees(full_name, employee_no, designation, outlet_id, bank_account, ifsc)').eq('run_id', id));
+      .select('*, employees(full_name, employee_no, designation, bank_account, ifsc)').eq('run_id', id));
     slips.sort((a, b) => a.employees.employee_no.localeCompare(b.employees.employee_no));
     const ids = slips.map(s => s.id);
     const versionIds = Array.from(new Set(slips.map(s => s.version_id)));
@@ -96,7 +96,7 @@ export default function RunPage({ id }: { id: string }) {
     downloadCsv(`salary-register-${r.period_month.slice(0, 7)}.csv`, [
       ['Employee no', 'Name', 'Designation', 'Outlet', 'Days in month', 'Paid days', 'LOP days', 'OT hours', ...codes.map(c => names.get(c) ?? c)],
       ...data.slips.map(s => [
-        s.employees.employee_no, s.employees.full_name, s.employees.designation, outletName(outlets, s.employees.outlet_id),
+        s.employees.employee_no, s.employees.full_name, s.employees.designation, outletName(outlets, s.outlet_id),
         s.month_days, s.paid_days, wd(s.id, 'LOP')?.days ?? 0, wd(s.id, 'OT_HOURS')?.hours ?? 0,
         ...codes.map(c => data.lines.find(l => l.payslip_id === s.id && l.rule_code === c)?.amount ?? 0),
       ]),
@@ -165,7 +165,7 @@ export default function RunPage({ id }: { id: string }) {
                   <Link to={`/payslips/${s.id}`} className="font-medium text-teal-ink hover:underline">{s.employees.full_name}</Link>
                   <div className="text-xs text-muted">{s.employees.employee_no} · {s.employees.designation ?? '—'}</div>
                 </td>
-                <td>{outletName(outlets, s.employees.outlet_id)}</td>
+                <td>{outletName(outlets, s.outlet_id)}</td>
                 <td className="num">{fmtNum(s.paid_days)} / {s.month_days}</td>
                 <td className="num">{fmtNum(wd(s.id, 'LOP')?.days ?? 0)}</td>
                 <td className="num">{fmtNum(wd(s.id, 'OT_HOURS')?.hours ?? 0)}</td>

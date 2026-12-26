@@ -386,7 +386,8 @@ language sql stable security definer set search_path = '' as $$
   select a.outlet_id, a.kind, a.effective_from, a.effective_to
   from public.employee_assignments a
   where a.employee_id in (select private.my_employee_ids())
-    and case a.kind when 'home' then a.effective_from > private.today_in_india() else a.effective_to >= private.today_in_india() end
+    and case a.kind when 'home' then a.effective_from > private.today_in_india()
+        else a.effective_to >= private.today_in_india() and a.outlet_id <> private.home_outlet_on(a.employee_id, a.effective_to) end
   order by a.effective_from;
 $$;
 
@@ -418,7 +419,8 @@ language sql stable security definer set search_path = '' as $$
     select e.outlet_id, null::date as visiting_until
     union all
     select a.outlet_id, a.effective_to from public.employee_assignments a
-    where a.employee_id = e.id and a.kind = 'temporary' and private.today_in_india() between a.effective_from and a.effective_to
+    where a.employee_id = e.id and a.kind = 'temporary' and a.outlet_id <> e.outlet_id
+      and private.today_in_india() between a.effective_from and a.effective_to
   ) w
   where e.organisation_id = p_organisation_id and e.is_active and w.outlet_id in (select private.managed_outlet_ids())
   order by e.employee_no, w.visiting_until nulls first;
