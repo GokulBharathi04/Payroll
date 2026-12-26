@@ -145,20 +145,20 @@ export function TicketModal({ group: g, ticketId, people, onClose, onChanged }: 
       </div>
       <div className="table-wrap mb-4">
         <table className="table">
-          <thead><tr><th className="num">Month</th><th></th><th className="num">Paid</th><th className="num">Left</th><th></th></tr></thead>
+          <thead><tr><th className="num hidden sm:table-cell">Month</th><th></th><th className="num hidden sm:table-cell">Paid</th><th className="num">Left</th><th></th></tr></thead>
           <tbody>
             {shown.length === 0 && <tr><td colSpan={5} className="text-muted">Nothing is due</td></tr>}
             {shown.map(d => (
               <tr key={d.id}>
-                <td className="num">{d.month_no}</td>
-                <td className="whitespace-nowrap">{fmtMonth(d.due_month)}{left(d) > 0 && <div className="text-xs text-muted">{d.method === 'salary' ? 'From the salary' : 'At the desk'}</div>}</td>
-                <td className="num">{fmtMoney(paid(d))}</td>
+                <td className="num hidden sm:table-cell">{d.month_no}</td>
+                <td className="sm:whitespace-nowrap">{fmtMonth(d.due_month)}{left(d) > 0 && <div className="text-xs text-muted">{d.method === 'salary' ? 'From the salary' : 'At the desk'}</div>}</td>
+                <td className="num hidden sm:table-cell">{fmtMoney(paid(d))}</td>
                 <td className="num">{left(d) > 0 ? fmtMoney(left(d)) : <Badge tone="green">Paid</Badge>}</td>
-                <td className="text-right whitespace-nowrap">
-                  {open && left(d) > 0 && <>
+                <td className="text-right">
+                  {open && left(d) > 0 && <div className="flex flex-col items-end gap-1 whitespace-nowrap sm:flex-row sm:justify-end">
                     {active && holderFor(d.month_no).employee_id && <Button size="sm" variant="ghost" busy={busy} onClick={() => setMethod(d)}>{d.method === 'salary' ? 'Pay at desk' : 'Take from salary'}</Button>}
                     <Button size="sm" variant="secondary" onClick={() => setDoing({ kind: 'pay', due: d })}>Record payment</Button>
-                  </>}
+                  </div>}
                 </td>
               </tr>
             ))}

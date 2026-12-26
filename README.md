@@ -36,9 +36,18 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 3. A **payroll run** for a month creates a payslip for everyone with a contract. Enter unpaid days, overtime
    hours and the month's amounts, calculate, approve, then lock once salaries are paid.
 4. **Payslips** can be printed or saved as PDF; the run gives a salary register and a bank transfer file.
-5. **Team and employee logins**: the owner gives office staff a role (owner, payroll, front desk or supervisor)
+5. **Team and employee logins**: the owner gives office staff a role (owner, payroll, front desk, manager or supervisor)
    in Settings > Team, and payroll staff can create a portal login for each employee (username like
    `aasife-e0007`, 6-digit PIN). Everyone chooses a new password or PIN at first sign-in.
+
+### Dates, deductions and chits
+
+- Payroll can be added or changed only from the 1st to the 15th, for last month and this month. Approving and locking
+  work on any day.
+- Deductions stop at half of the month's wages. What doesn't fit is carried to the next month, and the payslip says so.
+- The front desk (and the owner and payroll) enter parcel bills and run chits: tickets, EMIs, receipts and who has taken
+  the chit. An EMI can come off an employee's salary or be paid at the desk.
+- A manager sees the staff at their outlets, without pay, and can add new ones.
 
 ## Android app
 

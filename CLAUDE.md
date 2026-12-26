@@ -25,7 +25,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   EMPLOYER), a sign (−1 for deductions) and an amount type:
   `contract` (from the employee's contract), `fixed`, `percent` (of earlier rules or categories), `slab`,
   `input` (typed in for the month), `per_unit` (OT hours × a rate from contract amounts ÷ divisor × %), `sum`.
-  Rules may only use rules worked out before them; `activate_structure_version` enforces it.
+  `chit` takes the employee's chit EMIs. Rules may only use rules worked out before them; `activate_structure_version` enforces it.
 - `private.calculate_payslip` runs the rules in order and writes `payslip_lines` with the base, rate and
   quantity, so every amount can be explained. Monthly pay is prorated by paid days when `prorate` is set;
   daily pay is amount × paid days.
@@ -39,6 +39,31 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - Attendance (LOP days, OT hours) and monthly amounts are saved with `save_payslip_entries`; a change sends a
   calculated run back to draft. Approved runs must be reopened to change. Locked runs never change: mistakes go
   into next month as arrears. Triggers enforce this.
+
+- **Payroll dates**: payroll can be created or changed only on the 1st to 15th (India time), and only for last month
+  and this month. `private.check_payroll_month` raises `PR001` (closed dates), `PR002` (too old) or `PR003` (month not
+  started); nobody bypasses it. Calculating, approving and locking work on any day. The web app reads `payroll_window()`.
+  Tests replace `private.today_in_india()` inside their transaction to pick the day.
+
+## Deductions and the 50% limit
+
+- Rules with an `employee_switch` can be turned off for the organisation (`organisation_settings.deductions_enabled`,
+  owner only) or for one employee from a month (`set_employee_deduction`).
+- Rules with a `deduction_priority` (chits 10, advances 20, parcel bills 30) are cut to fit half of the month's
+  statutory wages (`wage_treatment` says what counts); rules without one are always taken in full. What was taken from
+  each bill, EMI or carried amount is in `payslip_line_items`. EMIs are taken whole or not at all.
+- Parcel bills (`parcel_bills`) and carried amounts are read when a run is calculated, never copied to
+  `payslip_inputs`. Changing one sends calculated runs back to draft. Locking a run settles bills, writes
+  `deduction_carry_forwards` for the next month and posts chit payments.
+- The PF/ESI consultant still has to confirm which earnings count as wages before this is used for real pay.
+
+## Chits
+
+- `chit_groups` → `chit_schedule` (chit amount per month), `chit_tickets` → `chit_ticket_holders`, `chit_dues` (one EMI a
+  month), `chit_draws`, `chit_payments`. Front desk, payroll and owner read them and change them only through functions.
+- Month M's payslip takes the EMIs of month M+1 set to `salary`, and older unpaid salary EMIs. Payments and draws are
+  cancelled with a reason, never deleted. `record_chit_draw` raises `PC001` when cash in hand doesn't cover the chit.
+- `import_chit_sheet` brings in a chit that is already running, from a CSV, all rows or none.
 
 ## Employee files and uploads
 
@@ -77,13 +102,15 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   secrets). Until then migrations are applied to the dev project with the Supabase MCP `apply_migration`, and
   the file is renamed to the version it recorded (`list_migrations`) so `supabase db push` lines up later.
 - Every business table has `organisation_id` and RLS. Child tables reference parents through
-  `(id, organisation_id)`. Roles are `owner`, `payroll`, `front_desk`, `supervisor` and `device`, one
+  `(id, organisation_id)`. Roles are `owner`, `payroll`, `front_desk`, `manager`, `supervisor` and `device`, one
   `organisation_members` row per role, so a person can hold several. Payroll data is visible only to `owner` and
-  `payroll` (`private.payroll_organisation_ids()`). Other roles see the organisation and outlets. A supervisor's
+  `payroll` (`private.payroll_organisation_ids()`). Other roles see the organisation and outlets. The front desk also has chits and
+  parcel bills. A manager sees staff at their own outlets without pay (`outlet_staff`) and adds employees
+  (`add_employee`), never payroll. Employees see no chits or bills beyond their own payslip. A supervisor's
   outlets are stored in `member_outlets`, but nothing limits access by them yet (that comes with phase 4).
   Members see only their own membership rows; owners see all of them, list them with `team_logins` and change
-  them with `set_member_roles` (owner only). A staff login (linked to an employee) can only be `supervisor` or
-  `front_desk`, and can have every role taken off while keeping its employee login. A linked active employee
+  them with `set_member_roles` (owner only). A staff login (linked to an employee) can only be `supervisor`,
+  `manager` or `front_desk`, and can have every role taken off while keeping its employee login. A linked active employee
   (`employees.user_id`) reads only their own employee row, their organisation and its outlets, and their own payslips (see Employee access).
 - Edge Functions are deployed with the Supabase MCP `deploy_edge_function`; secrets live in Supabase, never in
   the repo.
@@ -110,7 +137,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   is deleted so its username or email can be used again; if the delete fails it is banned instead (and logged).
   It reads `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from its environment and calls the service-role-only
   `admin_*` functions. A login used by more than one organisation can't be reset from one of them.
-- Web: payroll screens show only for owner and payroll; other roles see Home, and employees also get Payslips and Profile. Owners
+- Web: payroll screens show only for owner and payroll; the front desk also gets Chits and Parcel bills, managers get Staff, other roles see Home, and employees also get Payslips and Profile. Owners
   manage the team in Settings > Team; owner and payroll create employee logins on the employee page (Portal
   login card). A Turnstile CAPTCHA shows when `VITE_TURNSTILE_SITE_KEY` is set (from the repository variable
   `TURNSTILE_SITE_KEY` in `deploy-test.yml`; the secret key lives only in Supabase).

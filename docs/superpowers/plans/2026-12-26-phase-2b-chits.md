@@ -10,6 +10,10 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-18-payroll-expansion-design.md` section 9.6. **Builds on:** `2026-12-26-phase-2a-deductions.md`
 
+
+> **Changed on 26 Dec 2026:** employees only see their own payslip, so the employee screens for deductions and chits in
+> this plan (`MyDeductions.tsx`, `my_chits`, employees choosing salary or desk) were not built.
+
 ## Global Constraints
 
 - As in phase 2a. Chit tables have no write grants: every change goes through a function that calls `private.assert_desk_access`.

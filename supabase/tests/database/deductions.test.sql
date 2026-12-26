@@ -1,6 +1,6 @@
 -- Deduction switches, parcel bills, the 50% limit, carrying forward, and who can see and change them.
 begin;
-select plan(53);
+select plan(54);
 
 insert into auth.users (id, email, aud, role) values
   ('a1000000-0000-0000-0000-000000000001', 'ded-owner@example.com', 'authenticated', 'authenticated'),
@@ -169,6 +169,12 @@ select public.approve_payroll_run(pg_temp.v('oct'));
 select public.lock_payroll_run(pg_temp.v('oct'));
 select results_eq($$ select code, amount from public.deduction_carry_forwards where settled_payslip_id is null order by code $$,
   $$ values ('ADVANCE', 700.00::numeric), ('PARCEL', 1000.00) $$, 'carried amounts move on to November');
+reset role;
+create or replace function private.today_in_india() returns date language sql stable set search_path = '' as $$ select '2026-11-10'::date $$;
+set local role authenticated;
+select set_config('test.nov', public.create_payroll_run(pg_temp.v('org'), null, '2026-11-01')::text, true);
+select results_eq($$ select pg_temp.line('asha', 'nov', 'ADVANCE'), pg_temp.line('asha', 'nov', 'PARCEL') $$,
+  $$ values (700.00::numeric, 1000.00::numeric) $$, 'November takes each carried amount once');
 
 -- ---------------------------------------------------------------------------
 -- What an employee and other organisations see

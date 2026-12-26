@@ -1,6 +1,6 @@
 -- Chits: the front desk's sheet, payments, changes, the payroll link and who can see them.
 begin;
-select plan(64);
+select plan(67);
 
 insert into auth.users (id, email, aud, role) values
   ('c1000000-0000-0000-0000-000000000001', 'chit-owner@example.com', 'authenticated', 'authenticated'),
@@ -133,6 +133,7 @@ select is((select count(*)::int from public.chit_payments), 0, 'approving posts 
 select pg_temp.sign_in(2);
 select throws_like($$ select public.record_chit_payment(pg_temp.due('t1', 1), 4000, 'cash', pg_temp.m(0) + 4, null) $$, '%approved payroll%', 'an EMI in an approved payroll can''t be paid twice');
 select throws_like($$ select public.set_chit_method(pg_temp.due('t1', 1), 'desk') $$, '%already approved%', 'or changed');
+select throws_like($$ select public.set_chit_method(pg_temp.due('t2', 1), 'salary') $$, '%already approved%', 'or an EMI added to a month already approved');
 select throws_like($$ select public.transfer_chit_ticket(pg_temp.v('t1'), null, 'New', '1', 2, null) $$, '%approved payroll%', 'or handed over');
 select pg_temp.sign_in(1);
 select public.lock_payroll_run(pg_temp.v('run'));
@@ -180,6 +181,7 @@ select throws_like($$ select public.set_chit_method(pg_temp.due('t4', 2), 'salar
 select lives_ok($$ select public.set_chit_method(pg_temp.due('t4', 3), 'salary') $$, 'the employee''s can');
 select public.close_chit_ticket(pg_temp.v('t4'), 'Dropped out');
 select is((select count(*)::int from public.chit_dues where ticket_id = pg_temp.v('t4')), 1, 'a ticket that hasn''t taken the chit drops its future EMIs');
+select throws_like($$ select public.record_chit_draw(pg_temp.v('group'), 1, pg_temp.v('t4'), pg_temp.m(0) + 4, 'cash', null, true) $$, '%active ticket%', 'a closed ticket can''t take the chit');
 select public.close_chit_ticket(pg_temp.v('t3'), 'Left town');
 select is((select count(*)::int from public.chit_dues where ticket_id = pg_temp.v('t3')), 4, 'one that has taken it owes them all');
 select throws_like($$ select public.close_chit_group(pg_temp.v('group')) $$, '%haven''t taken%', 'a group closes when it is finished');
@@ -206,6 +208,9 @@ select results_eq($$ select ticket_no, instalments_paid, chit_month from public.
 select is((select actual_cash from public.chit_group_months(pg_temp.v('old')) where month_no = 3), 3800.00, 'and the cash in hand: 8,000 less 4,200');
 select is((select count(*)::int from public.chit_dues d join public.chit_tickets t on t.id = d.ticket_id where t.group_id = pg_temp.v('old') and d.method = 'salary' and d.due_month < pg_temp.m(0)), 0,
   'past EMIs aren''t left for the next salary');
+select public.transfer_chit_ticket((select id from public.chit_tickets where group_id = pg_temp.v('old') and ticket_no = 1), null, 'D', '4', 4, null);
+select is((select count(*)::int from public.chit_dues d join public.chit_tickets t on t.id = d.ticket_id where t.group_id = pg_temp.v('old') and d.method = 'salary' and d.month_no > 3), 0,
+  'a ticket handed over is paid at the desk from then on');
 
 -- Others
 select pg_temp.sign_in(5);

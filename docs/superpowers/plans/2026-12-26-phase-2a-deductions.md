@@ -10,6 +10,10 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-18-payroll-expansion-design.md` sections 8, 9.5, 9.9 (statutory wages only), 10
 
+
+> **Changed on 26 Dec 2026:** employees only see their own payslip, so the employee screens for deductions and chits in
+> this plan (`MyDeductions.tsx`, `my_chits`, employees choosing salary or desk) were not built.
+
 ## Global Constraints
 
 - New migration files only; never edit an applied one. Every business table has `organisation_id` and RLS; children reference `(id, organisation_id)`.
