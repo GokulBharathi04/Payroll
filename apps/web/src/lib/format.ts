@@ -70,6 +70,9 @@ export function isoDay(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// Today in India, whatever the device's time zone: the date the database uses.
+export const todayInIndia = (now: Date = new Date()): string => now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
 export function addDays(day: string, n: number): string {
   const d = parts(day) ?? new Date();
   d.setDate(d.getDate() + n);

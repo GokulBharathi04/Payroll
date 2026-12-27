@@ -4,11 +4,12 @@ import { useLoad, useAction } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtDate, fmtMoney, isoDay, toNum } from '../lib/format';
 import { fmtMonth, stateName } from '../lib/payroll';
-import type { Contract, Employee, Payslip, PayrollRun, Rule, Structure, StructureVersion } from '../lib/types';
+import type { Contract, Employee, JobRole, Payslip, PayrollRun, Rule, Structure, StructureVersion } from '../lib/types';
 import { navigate } from '../lib/router';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, StatusBadge, useToast } from '../components/ui';
 import { EmployeeForm } from './EmployeeForm';
 import PortalLoginCard from './PortalLoginCard';
+import OutletHistory from './OutletHistory';
 import DeductionsCard from './DeductionsCard';
 import { canRunPayroll } from '../lib/access';
 import { idCardLabel, useFileUrl } from '../lib/files';
@@ -24,7 +25,7 @@ export default function EmployeePage({ id }: { id: string }) {
 
   const { data, error, loading, reload } = useLoad(async () => {
     const [emp, contracts, slips, structures] = await Promise.all([
-      run<Employee>(sb.from('employees').select('*').eq('id', id).single()),
+      run<Employee & { job_roles: Pick<JobRole, 'default_structure_id'> | null }>(sb.from('employees').select('*, job_roles(default_structure_id)').eq('id', id).single()),
       run<Contract[]>(sb.from('employee_contracts').select('*, contract_components(rule_code, amount)').eq('employee_id', id).order('effective_from', { ascending: false })),
       run<Slip[]>(sb.from('payslips').select('id, period_month, paid_days, month_days, gross, net_pay, payroll_runs(status)').eq('employee_id', id).order('period_month', { ascending: false })),
       run<StructureWithRules[]>(sb.from('salary_structures').select('*, structure_versions(*, salary_rules(*))').eq('organisation_id', org.id).order('name')),
@@ -110,6 +111,8 @@ export default function EmployeePage({ id }: { id: string }) {
         {canRunPayroll(roles) && <PortalLoginCard employee={emp} onChanged={() => void reload()} />}
       </div>
 
+      <OutletHistory employee={emp} onChanged={reload} />
+
       <Section title="Pay history" subtitle="A pay change starts a new contract; the old one ends the day before">
         <DataTable rows={contracts} rowKey={c => c.id} empty="No contracts yet"
           columns={[
@@ -134,7 +137,7 @@ export default function EmployeePage({ id }: { id: string }) {
 
       <EmployeeForm open={editing} employee={emp} onClose={() => setEditing(false)}
         onSaved={async () => { setEditing(false); await reload(); toast('Details saved'); }} />
-      <ContractModal open={contractOpen} onClose={() => setContractOpen(false)} employee={emp} current={current}
+      <ContractModal open={contractOpen} onClose={() => setContractOpen(false)} employee={emp} current={current} usual={emp.job_roles?.default_structure_id ?? null}
         structures={structures} onSaved={async () => { setContractOpen(false); await reload(); toast('Pay saved'); }} />
     </>
   );
@@ -144,8 +147,8 @@ function Item({ label, value }: { label: string; value: string | null }) {
   return <div><dt className="text-xs text-muted">{label}</dt><dd className="font-medium">{value || '—'}</dd></div>;
 }
 
-function ContractModal({ open, onClose, employee, current, structures, onSaved }: {
-  open: boolean; onClose: () => void; employee: Employee; current: Contract | null; structures: StructureWithRules[]; onSaved: () => Promise<void>;
+function ContractModal({ open, onClose, employee, current, usual, structures, onSaved }: {
+  open: boolean; onClose: () => void; employee: Employee; current: Contract | null; usual: string | null; structures: StructureWithRules[]; onSaved: () => Promise<void>;
 }) {
   const [structureId, setStructureId] = useState('');
   const [from, setFrom] = useState('');
@@ -155,13 +158,13 @@ function ContractModal({ open, onClose, employee, current, structures, onSaved }
 
   useEffect(() => {
     if (!open) return;
-    setStructureId(current?.structure_id ?? structures.find(s => s.is_active)?.id ?? '');
+    setStructureId(current?.structure_id ?? structures.find(s => s.is_active && s.id === usual)?.id ?? structures.find(s => s.is_active)?.id ?? '');
     setFrom(current ? isoDay() : employee.date_of_joining);
     setBasis(current?.pay_basis ?? 'monthly');
     const a: Record<string, string> = {};
     for (const c of current?.contract_components ?? []) a[c.rule_code] = String(c.amount);
     setAmounts(a);
-  }, [open, current, structures, employee.date_of_joining]);
+  }, [open, current, usual, structures, employee.date_of_joining]);
 
   const structure = structures.find(s => s.id === structureId);
   const active = structure?.structure_versions.find(v => v.status === 'active');

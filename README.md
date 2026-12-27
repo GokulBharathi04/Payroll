@@ -48,6 +48,8 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 - The front desk (and the owner and payroll) enter parcel bills and run chits: tickets, EMIs, receipts and who has taken
   the chit. An EMI can come off an employee's salary or be paid at the desk.
 - A manager sees the staff at their outlets, without pay, and can add new ones.
+- Everyone has a job role from Settings > Job roles. Transfers and days at another outlet are on the employee's page, and
+  the overview shows labour cost by outlet.
 
 ## Android app
 

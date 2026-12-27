@@ -6,6 +6,7 @@ import { fmtMoney } from '../lib/format';
 import { STATES, stateName, PF_ESI_NOTE } from '../lib/payroll';
 import { LOGIN_CODE_RE } from '../lib/team';
 import TeamSection from './TeamSection';
+import JobRoles from './JobRoles';
 import DeductionSettings from './DeductionSettings';
 import type { Outlet, SlabRow, SlabTable } from '../lib/types';
 import { Badge, Button, Checkbox, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, useToast } from '../components/ui';
@@ -17,6 +18,7 @@ export default function Settings() {
       <PageHeader title="Settings" />
       <OrganisationSection />
       <OutletsSection />
+      <JobRoles />
       {roles.includes('owner') && <TeamSection />}
       <DeductionSettings />
       <SlabsSection />
