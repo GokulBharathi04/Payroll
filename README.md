@@ -51,6 +51,19 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 - Everyone has a job role from Settings > Job roles. Transfers and days at another outlet are on the employee's page, and
   the overview shows labour cost by outlet.
 
+### Attendance, overtime and leave
+
+1. Settings > Outlets: set each outlet's location. Settings > Attendance: choose the month payroll starts using attendance.
+2. Attendance > Shifts and days off: add shifts, give them to staff, and plan weekly offs and holidays. People without a
+   shift aren't tracked, and their unpaid days are typed in as before.
+3. Employees mark in and out on their own phone, with a photo and their location. A mark away from the outlet waits for
+   the supervisor. Supervisors can also mark for someone or correct a day.
+4. Managers request overtime and employees request leave. The owner or payroll decides, and marks leave paid or unpaid.
+5. Calculating the payroll takes unpaid days from attendance. Overtime is paid separately from the overtime report, or on the
+   payslip if the owner turns that on.
+
+For now marking works in the browser; the Android app asks for the camera and location from its next version.
+
 ## Android app
 
 The Android app (`com.pickurpixel.payroll`) is the web app in `apps/web`, packaged with Capacitor. It uses the

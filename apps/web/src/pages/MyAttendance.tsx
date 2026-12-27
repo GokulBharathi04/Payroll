@@ -20,12 +20,13 @@ export default function MyAttendance({ employee }: { employee: EmployeeLink }) {
       .gte('work_date', days[0]).lte('work_date', days[days.length - 1]).order('work_date', { ascending: false })),
   }), [employee.id, month]);
   const rows = loaded?.month === month ? loaded.rows : null;
+  const worked = rows?.filter(d => d.status === 'present' || d.status === 'half_day').length;
   return (
     <>
       <PageHeader title="My attendance" />
       <div className="mb-5"><MarkAttendance employee={employee} /></div>
       <Section title={fmtMonth(month)} actions={<MonthPicker value={month} onChange={setMonth} />}
-        subtitle={rows ? `${rows.filter(d => d.status === 'present' || d.status === 'half_day').length} days worked · ${fmtNum(unpaidDays(rows))} unpaid` : undefined}>
+        subtitle={rows ? `Worked: ${worked} ${worked === 1 ? 'day' : 'days'} · Unpaid: ${fmtNum(unpaidDays(rows))}` : undefined}>
         <ErrorNote error={error} />
         {!rows ? !error && <Loading /> : (
           <DataTable rows={rows} rowKey={d => d.work_date} empty="Nothing for this month yet"

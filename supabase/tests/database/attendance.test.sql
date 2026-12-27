@@ -180,7 +180,13 @@ select pg_temp.sign_in(7);
 select throws_ok($$ select public.review_mark(pg_temp.v('mark'), true, null) $$, '42501', null, 'another outlet''s supervisor can''t either');
 select is((select count(*)::int from storage.objects where bucket_id = 'attendance-photos'), 0, 'or see the photos');
 select pg_temp.sign_in(2);
+reset role;   -- even at the outlet of the mark
+insert into public.member_outlets (organisation_id, user_id, outlet_id) values (pg_temp.v('org'), 'f2000000-0000-0000-0000-000000000002', pg_temp.v('main'));
+set local role authenticated;
 select throws_ok($$ select public.review_mark(pg_temp.v('mark'), true, null) $$, '42501', null, 'nor a manager');
+reset role;
+delete from public.member_outlets where user_id = 'f2000000-0000-0000-0000-000000000002' and outlet_id = pg_temp.v('main');
+set local role authenticated;
 select pg_temp.sign_in(3);
 select is((select count(*)::int from storage.objects where bucket_id = 'attendance-photos'), 2, 'the supervisor sees the photos of marks');
 select throws_ok($$ select public.review_mark(pg_temp.v('mark'), false, '') $$, 'P0001', 'Say why it is rejected', 'a rejection needs a reason');
@@ -189,6 +195,7 @@ select is((select last_out is not null and pending_reviews = 0 from public.atten
 select pg_temp.sign_in(6);
 select pg_temp.now_is('2027-03-10 14:00');
 select results_eq($$ select review_reason from public.mark_attendance('in', null, null, null, pg_temp.photo(3)) $$, $$ values ('no_location') $$, 'no location waits');
+select is((select accuracy_m from public.attendance_marks where review_reason = 'no_location'), null, 'no location leaves the accuracy empty');
 select pg_temp.now_is('2027-03-10 14:30');
 select results_eq($$ select review_reason from public.mark_attendance('out', 9.9312, 76.2673, 500, pg_temp.photo(4)) $$, $$ values ('weak_gps') $$, 'and weak GPS');
 select pg_temp.now_is('2027-03-10 12:00');
@@ -346,6 +353,13 @@ select results_eq($$ select sum(gross), sum(employer_cost) from public.labour_co
 create temp table cost as select * from public.labour_cost_by_outlet(pg_temp.v('org'), '2027-02-01');
 select is((select gross from cost where outlet_id = pg_temp.v('beach')) - (select sum(gross) from public.payslips where run_id = pg_temp.v('feb') and outlet_id = pg_temp.v('beach')),
   (select round(gross * 2 / 3, 2) from public.payslips where id = pg_temp.slip('manoj')), 'and two of three days worked move two thirds of the pay');
+reset role;
+update public.attendance_days set status = 'half_day' where employee_id = pg_temp.v('manoj') and outlet_id = pg_temp.v('main') and status = 'present' and work_date < '2027-03-01';
+select is((select gross from public.labour_cost_by_outlet(pg_temp.v('org'), '2027-02-01') where outlet_id = pg_temp.v('beach')) - (select sum(gross) from public.payslips where run_id = pg_temp.v('feb') and outlet_id = pg_temp.v('beach')),
+  (select round(gross * 0.8, 2) from public.payslips where id = pg_temp.slip('manoj')), 'a half day counts as half');
+select private.compute_attendance(pg_temp.v('manoj'), '2027-02-01', '2027-02-28');
+set local role authenticated;
+select public.calculate_payroll_run(pg_temp.v('feb'));
 
 -- approval
 reset role;
@@ -354,6 +368,11 @@ set local role authenticated;
 select throws_ok($$ select public.approve_payroll_run(pg_temp.v('feb')) $$, 'P0001', 'Marks or requests still waiting for this month: 1. Approve or reject them first.', 'waiting overtime blocks approval');
 select is((select status from public.payroll_runs where id = pg_temp.v('feb')), 'calculated', 'and nothing is approved');
 select public.decide_ot(pg_temp.v('ot2'), false, null, 'Not agreed');
+select pg_temp.sign_in(6);
+select set_config('test.leave_feb', public.request_leave('2027-02-28', '2027-02-28', 'Fever')::text, true);
+select pg_temp.sign_in(1);
+select throws_like($$ select public.approve_payroll_run(pg_temp.v('feb')) $$, 'Marks or requests still waiting for this month: 1.%', 'so does waiting leave');
+select public.decide_leave(pg_temp.v('leave_feb'), false, null, 'Not agreed');
 select is((select n from public.payroll_attendance_notes(pg_temp.v('feb')) where kind = 'no_out' and payslip_id = pg_temp.slip('suresh')), 1, 'a missing out is pointed out');
 select is((select status from public.payroll_runs where id = pg_temp.v('feb')), 'calculated', 'a rejected request changes no day');
 select pg_temp.now_is('2027-02-28 12:00');

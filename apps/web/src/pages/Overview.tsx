@@ -110,7 +110,7 @@ function LabourCost({ months }: { months: string[] }) {
   const rows = [...(data ?? [])].sort((a, b) => toNum(b.employer_cost) - toNum(a.employer_cost));
   const total = (k: 'gross' | 'employer_cost') => rows.reduce((s, r) => s + toNum(r[k]), 0);
   return (
-    <Section title="Labour cost by outlet" subtitle="Split by the days worked at each outlet. A person who worked at two counts as staff at both."
+    <Section title="Labour cost by outlet" subtitle="By the days worked at each outlet, or the home outlet for months without attendance"
       actions={<Select className="w-44" value={month} onChange={setMonth} options={months.map(m => ({ value: m, label: fmtMonth(m) }))} />}>
       <ErrorNote error={error} />
       {!data ? !error && <Loading /> : (

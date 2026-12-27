@@ -768,7 +768,7 @@ begin
 
   insert into public.attendance_marks (organisation_id, employee_id, outlet_id, work_date, kind, marked_at, source, latitude, longitude,
     accuracy_m, distance_m, photo_path, review_status, review_reason, recorded_by)
-  values (e.organisation_id, e.id, o.id, v_date, p_kind, v_at, 'web', p_latitude, p_longitude, least(p_accuracy_m, 9999999), v_distance,
+  values (e.organisation_id, e.id, o.id, v_date, p_kind, v_at, 'web', p_latitude, p_longitude, case when p_accuracy_m is not null then least(p_accuracy_m, 9999999) end, v_distance,
     p_photo_path, case when v_reason is null then 'ok' else 'needs_review' end, v_reason, (select auth.uid()));
   perform private.compute_attendance(e.id, v_date, v_date);
   return query select o.id, v_at, case when v_reason is null then 'ok' else 'needs_review' end, v_reason;

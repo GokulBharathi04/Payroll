@@ -151,8 +151,8 @@ function MonthView() {
             <thead>
               <tr>
                 <th className="sticky left-0 z-10 bg-white px-2 text-left font-medium">Name</th>
-                {dates.map(d => <th key={d} className={cx('min-w-6 font-medium', [5, 6, 0].includes(weekday(d)) ? 'text-ink' : 'text-muted')}><div>{WEEKDAYS[weekday(d)][0]}</div>{Number(d.slice(8))}</th>)}
-                <th className="px-2 text-right font-medium">Unpaid</th>
+                {dates.map(d => <th key={d} className={cx('min-w-5 font-medium', [5, 6, 0].includes(weekday(d)) ? 'text-ink' : 'text-muted')}><div>{WEEKDAYS[weekday(d)][0]}</div>{Number(d.slice(8))}</th>)}
+                <th className="pr-3 pl-2 text-right font-medium">Unpaid</th>
               </tr>
             </thead>
             <tbody>
@@ -168,13 +168,13 @@ function MonthView() {
                       return (
                         <td key={date} className="p-0">
                           <button type="button" title={text} aria-label={text} disabled={date > today || date < s.date_of_joining} onClick={() => setOpen({ person: s, date })}
-                            className={cx('h-7 w-full min-w-6 rounded font-medium disabled:opacity-40', d ? CELL[d.status] : 'text-muted hover:bg-slate-50', d && needsAttention(d) && 'ring-2 ring-amber-400')}>
+                            className={cx('h-7 w-full min-w-5 rounded font-medium disabled:opacity-40', d ? CELL[d.status] : 'text-muted hover:bg-slate-50', d && needsAttention(d) && 'ring-2 ring-amber-400')}>
                             {d ? STATUS[d.status].short : '·'}{flag && <span className="text-amber-900">!</span>}
                           </button>
                         </td>
                       );
                     })}
-                    <td className="px-2 text-right tabular-nums">{fmtNum(unpaidDays([...(days?.values() ?? [])]))}</td>
+                    <td className="pr-3 pl-2 text-right tabular-nums">{days ? fmtNum(unpaidDays([...days.values()])) : '—'}</td>
                   </tr>
                 );
               })}
@@ -239,8 +239,8 @@ function DayModal({ person, date, onClose, onChanged }: Selected & { onClose: ()
 }
 
 export function MarkRow({ mark, canFix, name, onReviewed }: { mark: Mark; canFix: boolean; name?: string; onReviewed: () => Promise<void> }) {
-  const { outlets } = useOrg();
-  const photo = useAttendancePhoto(mark.photo_path);
+  const { outlets, roles } = useOrg();
+  const photo = useAttendancePhoto(canFixAttendance(roles) ? mark.photo_path : null)   // managers can’t open photos;
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const { busy, error, act } = useAction();

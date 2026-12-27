@@ -78,11 +78,31 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - `employees.outlet_id` is only the current home outlet; `private.apply_due_transfers` moves it on the day for future
   transfers (pg_cron, 00:05 India time). For a given date use `private.home_outlet_on`.
 - `payslips.outlet_id` is the home outlet on the last day of the month (or the leaving date), or the run's outlet for a
-  payroll of one outlet. `labour_cost_by_outlet` adds up by it; phase 4 will split it by days worked.
+  payroll of one outlet. `labour_cost_by_outlet` splits each payslip by the days worked at each outlet, and uses this outlet when there are none.
 - `payroll_run_missing` lists people with pay but no payslip although a payroll covers their outlet (they moved in or were
   added after it was made); the run page warns about them.
 - `outlet_staff` lists people helping out too (`visiting_until`). Employees see their coming moves without the reason
   through `my_outlet_moves`.
+
+## Attendance, overtime and leave
+
+- Records: `attendance_marks`, `attendance_corrections`, `off_days`, `holidays`, `ot_requests`, `leave_requests`, `employee_schedules`
+  (shift from a date). `attendance_days` is worked out from them by `private.compute_attendance`, one row per person and
+  day; never write it by hand. All writes go through functions. pg_cron closes each day at 00:10 India time.
+- `organisation_settings.attendance_from` (first of a month, owner only) turns it on for payroll. From then `calculate_payroll_run`
+  takes unpaid days from attendance (`payslip_worked_days.source`: `start`, `attendance` or `manual`; typed or uploaded values
+  are kept until `use_attendance`). People without a shift are never tracked. Such a payroll can be approved only after
+  the month ends, with no marks, overtime or leave waiting.
+- A mark is `ok` inside the outlet's radius with a good enough location; otherwise it waits for a review but still counts.
+  The database decides time, day and outlet; the browser sends only position and photo path. A day without an "out" counts
+  as worked and is flagged. No planned or usual day off: the first absence of the week is the weekly off.
+- Supervisors (own outlets), payroll and owner review marks, correct days and plan shifts. Managers, payroll and owner request
+  overtime. Only owner and payroll decide overtime and leave, paid or unpaid. Nobody reviews, corrects or decides their own.
+- Last month's attendance can be changed until the 15th (`PR001`, `PR002`), and never once that person's payroll is approved.
+- Overtime is on payslips only with `ot_in_payroll`; otherwise it is paid from `overtime_report`.
+- Photos: private bucket `attendance-photos`, `<organisation_id>/<employee_id>/<yyyy-mm>/<uuid>.jpg`, needs the employee's
+  consent (`give_attendance_consent`). Managers can't open photos.
+- `private.mark_time()` is the clock for marks; tests replace it. In SQL, `least`/`greatest` ignore nulls: guard them.
 
 ## Employee files and uploads
 
@@ -96,9 +116,9 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 ## Employee access
 
 - An employee (`employees.user_id`) reads only their own payslips, and only while the run is approved or locked
-  (`private.my_payslip_ids()`): the lines with `on_payslip`, their worked days and their own photo. No access to
-  runs, inputs, contracts or structures, and no writes.
-- Their screens are `#/`, `#/my/payslips`, `#/my/payslips/<id>` and `#/my/profile`. The office and employee
+  (`private.my_payslip_ids()`): the lines with `on_payslip`, their worked days, attendance, leave and own photo. No access to
+  runs, inputs, contracts or structures. They write only by marking attendance and requesting leave.
+- Their screens are `#/`, `#/my/payslips`, `#/my/payslips/<id>`, `#/my/attendance` and `#/my/profile`. The office and employee
   payslip pages share `components/PayslipDocument.tsx`. Owners and payroll staff keep the office screens.
 
 ## Android app
@@ -124,9 +144,9 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   `(id, organisation_id)`. Roles are `owner`, `payroll`, `front_desk`, `manager`, `supervisor` and `device`, one
   `organisation_members` row per role, so a person can hold several. Payroll data is visible only to `owner` and
   `payroll` (`private.payroll_organisation_ids()`). Other roles see the organisation and outlets. The front desk also has chits and
-  parcel bills. A manager sees staff at their own outlets without pay (`outlet_staff`) and adds employees
-  (`add_employee`), never payroll. Employees see no chits or bills beyond their own payslip. A supervisor's
-  outlets are stored in `member_outlets`, but nothing limits access by them yet (that comes with phase 4).
+  parcel bills. A manager sees staff at their own outlets without pay (`outlet_staff`), adds employees
+  (`add_employee`), sees attendance and requests overtime, never payroll. Employees see no chits or bills beyond their own payslip. A supervisor
+  sees and fixes attendance only at the outlets in `member_outlets`.
   Members see only their own membership rows; owners see all of them, list them with `team_logins` and change
   them with `set_member_roles` (owner only). A staff login (linked to an employee) can only be `supervisor`,
   `manager` or `front_desk`, and can have every role taken off while keeping its employee login. A linked active employee
@@ -156,7 +176,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   is deleted so its username or email can be used again; if the delete fails it is banned instead (and logged).
   It reads `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from its environment and calls the service-role-only
   `admin_*` functions. A login used by more than one organisation can't be reset from one of them.
-- Web: payroll screens show only for owner and payroll; the front desk also gets Chits and Parcel bills, managers get Staff, other roles see Home, and employees also get Payslips and Profile. Owners
+- Web: payroll screens show only for owner and payroll; the front desk also gets Chits and Parcel bills, managers get Attendance and Staff, supervisors get Attendance, other roles see Home, and employees also get My attendance, Payslips and Profile. Owners
   manage the team in Settings > Team; owner and payroll create employee logins on the employee page (Portal
   login card). A Turnstile CAPTCHA shows when `VITE_TURNSTILE_SITE_KEY` is set (from the repository variable
   `TURNSTILE_SITE_KEY` in `deploy-test.yml`; the secret key lives only in Supabase).

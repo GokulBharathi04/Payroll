@@ -286,7 +286,8 @@ function EditSlipModal({ slip, usesAttendance, onClose, worked, inputs, defs, on
 
   if (!slip) return null;
   const mine = worked.filter(w => w.payslip_id === slip.id);
-  const fromAttendance = mine.some(w => w.source === 'attendance');
+  const typed = usesAttendance && mine.some(w => w.source === 'manual');
+  const fromAttendance = !typed && mine.some(w => w.source === 'attendance');
   const takeAttendance = () => act(async () => { await run(sb.rpc('use_attendance', { p_payslip_id: slip.id })); await onSaved(); });
 
   const save = () => act(async () => {
@@ -311,7 +312,7 @@ function EditSlipModal({ slip, usesAttendance, onClose, worked, inputs, defs, on
       <ErrorNote error={error} />
       <h3 className="mb-2 text-xs font-semibold text-muted">Attendance</h3>
       {fromAttendance && <p className="mb-2 text-xs text-muted">Taken from attendance. What you type here is kept instead.</p>}
-      {usesAttendance && mine.some(w => w.source === 'manual') && <p className="mb-2 text-xs text-muted">Typed in or uploaded.{' '}
+      {typed && <p className="mb-2 text-xs text-muted">Typed in or uploaded.{' '}
         <button type="button" className="text-teal-ink underline" disabled={busy} onClick={takeAttendance}>Use attendance instead</button></p>}
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <Field label="Unpaid days (LOP)" hint={`Out of ${slip.month_days} days in the month`}>
