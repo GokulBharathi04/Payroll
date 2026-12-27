@@ -17,6 +17,9 @@ export const STAFF_ROLES: Role[] = ['front_desk', 'manager', 'supervisor'];
 // These roles work for chosen outlets.
 export const needsOutlets = (roles: Role[]) => roles.includes('manager') || roles.includes('supervisor');
 
+// An outlet phone: a shared login that only marks attendance, so its role never changes.
+export const isOutletPhone = (t: Pick<TeamLogin, 'roles'>) => t.roles.includes('device');
+
 export const roleChoices = (t: Pick<TeamLogin, 'employee_id'>): Role[] => (t.employee_id ? STAFF_ROLES : OFFICE_ROLES);
 
 // Checks the roles picked for a login. A staff login may have none: it keeps its employee login.
@@ -44,6 +47,7 @@ export const removedMessage = (done: string, r: RemoveResult) =>
 export type ManageUsersRequest =
   | { action: 'create_office_login'; organisation_id: string; email?: string; username?: string; roles: Role[]; outlet_ids: string[] }
   | { action: 'create_employee_login'; employee_id: string }
+  | { action: 'create_device_login'; organisation_id: string; outlet_id: string }
   | { action: 'reset_password'; organisation_id: string; user_id: string }
   | { action: 'remove_access'; organisation_id: string; user_id: string };
 

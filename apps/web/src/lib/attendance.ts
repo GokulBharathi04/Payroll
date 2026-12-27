@@ -10,9 +10,9 @@ export type AttendanceDay = {
   first_in: string | null; last_out: string | null; worked_minutes: number | null; late_minutes: number; extra_minutes: number;
   ot_minutes: number; pending_reviews: number; on_off_day: boolean; no_out: boolean; is_corrected: boolean;
 };
-export type ReviewReason = 'no_location' | 'outlet_not_set' | 'weak_gps' | 'outside_area';
+export type ReviewReason = 'no_location' | 'outlet_not_set' | 'weak_gps' | 'outside_area' | 'other_outlet';
 export type Mark = {
-  id: string; employee_id: string; outlet_id: string; work_date: string; kind: 'in' | 'out'; marked_at: string; source: 'web' | 'supervisor';
+  id: string; employee_id: string; outlet_id: string; work_date: string; kind: 'in' | 'out'; marked_at: string; source: 'web' | 'supervisor' | 'device';
   accuracy_m: number | null; distance_m: number | null; photo_path: string | null;
   review_status: 'ok' | 'needs_review' | 'approved' | 'rejected'; review_reason: ReviewReason | null; review_note: string | null; note: string | null;
 };
@@ -49,6 +49,7 @@ export const REVIEW_REASONS: Record<ReviewReason, string> = {
   outlet_not_set: 'The outlet has no location set',
   weak_gps: 'The location wasn’t exact enough',
   outside_area: 'Outside the outlet area',
+  other_outlet: 'Not working at this outlet that day',
 };
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -63,6 +64,8 @@ export function fmtMinutes(m: number | null): string {
 // 9:05 am, in India time whatever the device's time zone
 export const fmtClock = (v: string | null) =>
   v ? new Date(v).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ').toLowerCase() : '—';
+// The day in India of a moment, as yyyy-mm-dd
+export const indiaDate = (v: string) => new Date(v).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 // "18:00:00" → "6:00 pm"
 export const fmtShiftTime = (t: string) => fmtClock(`2027-01-01T${t.slice(0, 5)}:00+05:30`);
 export const shiftLabel = (s: Shift) => `${s.name} (${fmtShiftTime(s.start_time)} to ${fmtShiftTime(s.end_time)})`;
@@ -105,7 +108,7 @@ export function nextMark(marks: { kind: 'in' | 'out'; marked_at: string; review_
   return last?.kind === 'in' && now - Date.parse(last.marked_at) < 14 * 3600_000 ? 'out' : 'in';
 }
 
-export type AttendanceTab = 'today' | 'month' | 'requests' | 'plan' | 'overtime';
+export type AttendanceTab = 'today' | 'month' | 'requests' | 'plan' | 'pins' | 'overtime';
 export const canSeeAttendance = (roles: Role[]) => canRunPayroll(roles) || roles.includes('supervisor') || roles.includes('manager');
 export const canFixAttendance = (roles: Role[]) => canRunPayroll(roles) || roles.includes('supervisor');
 export const canRequestOt = (roles: Role[]) => canRunPayroll(roles) || roles.includes('manager');
@@ -113,7 +116,7 @@ export function attendanceTabs(roles: Role[]): { id: AttendanceTab; label: strin
   if (!canSeeAttendance(roles)) return [];
   return [
     { id: 'today', label: 'Day' }, { id: 'month', label: 'Month' }, { id: 'requests', label: 'Requests' },
-    ...(canFixAttendance(roles) ? [{ id: 'plan' as const, label: 'Shifts and days off' }] : []),
+    ...(canFixAttendance(roles) ? [{ id: 'plan' as const, label: 'Shifts and days off' }, { id: 'pins' as const, label: 'PINs' }] : []),
     ...(canRunPayroll(roles) ? [{ id: 'overtime' as const, label: 'Overtime report' }] : []),
   ];
 }

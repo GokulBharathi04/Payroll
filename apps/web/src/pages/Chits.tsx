@@ -5,6 +5,7 @@ import { useOrg } from '../lib/org';
 import { fmtMoney, startOfMonth } from '../lib/format';
 import { fmtMonth } from '../lib/payroll';
 import type { ChitGroup } from '../lib/chits';
+import { OwnerCloseNotice, useWaitingCloses } from './ChitClosing';
 import { navigate } from '../lib/router';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, PageHeader, Select } from '../components/ui';
 
@@ -17,10 +18,12 @@ export default function Chits() {
   const [adding, setAdding] = useState(false);
   const { data, error } = useLoad(() =>
     run<ChitGroup[]>(sb.from('chit_groups').select('*').eq('organisation_id', org.id).order('start_month', { ascending: false }).order('name')), [org.id]);
+  const waiting = useWaitingCloses();
   return (
     <>
       <PageHeader title="Chits" subtitle="Chit groups, EMIs and who has taken the chit" actions={<Button onClick={() => setAdding(true)}>New chit group</Button>} />
-      <ErrorNote error={error} />
+      <ErrorNote error={error ?? waiting.error} />
+      <OwnerCloseNotice />
       {!data ? !error && <Loading /> : (
         <DataTable rows={data} rowKey={g => g.id} onRowClick={g => navigate(`/chits/${g.id}`)} empty="No chit groups yet"
           columns={[
@@ -30,7 +33,7 @@ export default function Chits() {
             { label: 'Tickets', num: true, render: g => g.tickets },
             { label: 'Chit value', num: true, render: g => fmtMoney(g.chit_value) },
             { label: 'EMI', num: true, render: g => fmtMoney(g.emi) },
-            { label: 'Status', render: g => <GroupStatus status={g.status} /> },
+            { label: 'Status', render: g => <span className="flex flex-wrap gap-1"><GroupStatus status={g.status} />{waiting.data?.some(r => r.group_id === g.id) && <Badge tone="amber">Waiting for the owner to close</Badge>}</span> },
           ]} />
       )}
       {adding && <GroupModal group={null} onClose={() => setAdding(false)} onSaved={id => navigate(`/chits/${id}`)} />}

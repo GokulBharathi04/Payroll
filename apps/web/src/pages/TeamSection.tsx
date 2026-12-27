@@ -4,17 +4,17 @@ import { useLoad, useAction } from '../lib/hooks';
 import { useOrg } from '../lib/org';
 import { ROLE_LABELS } from '../lib/access';
 import {
-  canManageLogin, hasLeft, manageUsers, OFFICE_ROLES, removedMessage, resetQuestion, roleChoices, rolesError,
+  canManageLogin, hasLeft, isOutletPhone, manageUsers, OFFICE_ROLES, removedMessage, resetQuestion, roleChoices, rolesError,
   type RemoveResult, type TeamLogin, needsOutlets,
 } from '../lib/team';
 import type { Role } from '../lib/types';
-import { Badge, Button, Checkbox, ErrorNote, Field, Loading, Modal, Section, useToast } from '../components/ui';
+import { Badge, Button, Checkbox, ErrorNote, Field, Loading, Modal, Section, Select, useToast } from '../components/ui';
 
-type Secret = { title: string; login: string; secret: string; label: string };
+type Secret = { title: string; login: string; secret: string; label: string; phone?: boolean };
 
 export default function TeamSection() {
   const { org, outlets, userId } = useOrg();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<'login' | 'phone' | null>(null);
   const [changing, setChanging] = useState<TeamLogin | null>(null);
   const [resetting, setResetting] = useState<TeamLogin | null>(null);
   const [removing, setRemoving] = useState<TeamLogin | null>(null);
@@ -25,7 +25,8 @@ export default function TeamSection() {
 
   return (
     <Section title="Team" subtitle="Everyone who can sign in to this organisation"
-      actions={<Button size="sm" variant="secondary" onClick={() => setAdding(true)}>Add login</Button>}>
+      actions={<><Button size="sm" variant="secondary" onClick={() => setAdding('phone')}>Add outlet phone</Button>
+        <Button size="sm" variant="secondary" onClick={() => setAdding('login')}>Add login</Button></>}>
       <ErrorNote error={error} />
       {loading && !data ? <Loading /> : (data?.length ?? 0) === 0 ? (
         <p className="text-sm text-muted">No logins yet.</p>
@@ -38,13 +39,13 @@ export default function TeamSection() {
                 <tr key={t.user_id}>
                   <td className="font-medium">{t.login}</td>
                   <td>{t.roles.map(r => ROLE_LABELS[r] ?? r).join(', ') || '—'}</td>
-                  <td>{needsOutlets(t.roles) ? (t.outlet_ids.map(outletName).join(', ') || 'None') : '—'}</td>
+                  <td>{needsOutlets(t.roles) || isOutletPhone(t) ? (t.outlet_ids.map(outletName).join(', ') || 'None') : '—'}</td>
                   <td>
                     {t.employee_id ? `${t.employee_name ?? ''} (${t.employee_no ?? ''})` : '—'}
                     {hasLeft(t) && <span className="ml-2"><Badge>Left</Badge></span>}
                   </td>
                   <td className="whitespace-nowrap text-right">
-                    <Button size="sm" variant="ghost" onClick={() => setChanging(t)}>Change roles</Button>
+                    {!isOutletPhone(t) && <Button size="sm" variant="ghost" onClick={() => setChanging(t)}>Change roles</Button>}
                     {canManageLogin(t, userId) && (
                       <>
                         <Button size="sm" variant="ghost" onClick={() => setResetting(t)}>{t.employee_id ? 'Reset PIN' : 'Reset password'}</Button>
@@ -58,7 +59,8 @@ export default function TeamSection() {
           </table>
         </div>
       )}
-      <AddLoginModal open={adding} onClose={() => setAdding(false)} onDone={reload} />
+      <AddLoginModal open={adding === 'login'} onClose={() => setAdding(null)} onDone={reload} />
+      {adding === 'phone' && <AddPhoneModal onClose={() => setAdding(null)} onAdded={async s => { setAdding(null); setSecret(s); await reload(); }} />}
       <ChangeRolesModal login={changing} onClose={() => setChanging(null)} onSaved={async () => { setChanging(null); await reload(); }} />
       <ResetModal login={resetting} onClose={() => setResetting(null)} onReset={s => { setResetting(null); setSecret(s); }} />
       <RemoveModal login={removing} onClose={() => setRemoving(null)} onRemoved={async () => { setRemoving(null); await reload(); }} />
@@ -143,6 +145,28 @@ function AddLoginModal({ open, onClose, onDone }: { open: boolean; onClose: () =
   );
 }
 
+// A phone or tablet kept at an outlet, where staff mark attendance with their number and PIN.
+function AddPhoneModal({ onClose, onAdded }: { onClose: () => void; onAdded: (s: Secret) => Promise<void> }) {
+  const { org, outlets } = useOrg();
+  const choices = outlets.filter(o => o.is_active).map(o => ({ value: o.id, label: o.name }));
+  const [outlet, setOutlet] = useState(choices.length === 1 ? choices[0].value : '');
+  const { busy, error, act } = useAction();
+  const save = () => act(async () => {
+    if (!outlet) throw new Error('Choose the outlet');
+    const r = await manageUsers<{ login: string; temporary_password: string }>({ action: 'create_device_login', organisation_id: org.id, outlet_id: outlet });
+    await onAdded({ title: 'Outlet phone added', login: r.login, secret: r.temporary_password, label: 'Password', phone: true });
+  });
+  return (
+    <Modal open title="Add outlet phone" onClose={onClose}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} disabled={!org.login_code} onClick={save}>Add phone</Button></>}>
+      <ErrorNote error={error} />
+      <p className="mb-3 text-sm">A phone or tablet that stays at the outlet. Staff mark in and out on it with their employee number and attendance PIN. It shows nothing else.</p>
+      {org.login_code ? <Field label="Outlet"><Select value={outlet} onChange={setOutlet} placeholder="Choose" options={choices} /></Field>
+        : <p className="text-sm text-muted">Set a login code in Organisation first.</p>}
+    </Modal>
+  );
+}
+
 function ChangeRolesModal({ login, onClose, onSaved }: { login: TeamLogin | null; onClose: () => void; onSaved: () => Promise<void> }) {
   if (!login) return null;
   return <ChangeRolesForm key={login.user_id} login={login} onClose={onClose} onSaved={onSaved} />;
@@ -183,10 +207,11 @@ function ResetModal({ login, onClose, onReset }: { login: TeamLogin | null; onCl
   const { busy, error, setError, act } = useAction();
   if (!login) return null;
   const pin = login.employee_id !== null;
+  const phone = isOutletPhone(login);
   const close = () => { setError(null); onClose(); };
   const reset = () => act(async () => {
     const r = await manageUsers<{ temporary_password: string }>({ action: 'reset_password', organisation_id: org.id, user_id: login.user_id });
-    onReset({ title: pin ? 'New PIN' : 'New temporary password', login: login.login, secret: r.temporary_password, label: pin ? 'PIN' : 'Temporary password' });
+    onReset({ title: pin ? 'New PIN' : phone ? 'New password' : 'New temporary password', login: login.login, secret: r.temporary_password, label: pin ? 'PIN' : phone ? 'Password' : 'Temporary password', phone });
   });
   return (
     <Modal open title={pin ? 'Reset PIN' : 'Reset password'} onClose={close}
@@ -231,7 +256,8 @@ function SecretModal({ secret, onClose }: { secret: Secret | null; onClose: () =
         <dt className="text-muted">{secret.label}</dt>
         <dd className="flex items-center gap-2"><span className="font-mono font-medium">{secret.secret}</span><Button size="sm" variant="secondary" onClick={() => void copy()}>Copy</Button></dd>
       </dl>
-      <p className="text-sm text-muted">Shown once. They’ll choose a new password the first time they sign in.</p>
+      <p className="text-sm text-muted">{secret.phone ? 'Shown once. Sign in with it on the phone that stays at the outlet, then give staff a PIN under Attendance > PINs.'
+        : 'Shown once. They’ll choose a new password the first time they sign in.'}</p>
     </Modal>
   );
 }

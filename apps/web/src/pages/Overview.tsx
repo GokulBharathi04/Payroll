@@ -6,6 +6,7 @@ import { fmtMoney, fmtNum, toNum } from '../lib/format';
 import { fmtMonth, PF_ESI_NOTE } from '../lib/payroll';
 import type { Employee, Payslip, PayrollRun } from '../lib/types';
 import { Badge, Button, DataTable, ErrorNote, Loading, Notice, PageHeader, Section, Select, Stat, StatusBadge, useToast } from '../components/ui';
+import { OwnerCloseNotice } from './ChitClosing';
 import { Link, navigate } from '../lib/router';
 
 type RunWithSlips = PayrollRun & { payslips: Pick<Payslip, 'gross' | 'net_pay' | 'total_deductions'>[] };
@@ -46,6 +47,7 @@ export default function Overview() {
     <>
       <PageHeader title="Overview" subtitle={org.name} />
       <ErrorNote error={actError} />
+      <OwnerCloseNotice />
 
       {data.employees.length === 0 && (
         <Section title="Get started">

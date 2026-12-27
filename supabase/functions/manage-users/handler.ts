@@ -140,6 +140,21 @@ export async function handle(body: unknown, deps: Deps): Promise<Result> {
         return { status: 200, body: { username: row.username, pin } };
       }
 
+      case 'create_device_login': {
+        const org = uuid(input.organisation_id, 'Organisation');
+        const outlet = uuid(input.outlet_id, 'Outlet');
+        const login = await deps.rpc<string>('admin_device_username', {
+          p_actor: actor, p_organisation_id: org, p_outlet_id: outlet,
+        });
+        const password = deps.randomPassword();
+        const newId = await deps.createUser(loginEmail(login), password, APP_METADATA);
+        await rollbackOnFailure(deps, newId, () =>
+          deps.rpc('admin_add_device_login', {
+            p_actor: actor, p_organisation_id: org, p_user_id: newId, p_outlet_id: outlet,
+          }));
+        return { status: 200, body: { login, temporary_password: password } };
+      }
+
       case 'reset_password': {
         const org = uuid(input.organisation_id, 'Organisation');
         const userId = uuid(input.user_id, 'User');

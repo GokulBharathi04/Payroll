@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sb } from './supabase';
 import { todayInIndia } from './format';
 
@@ -25,6 +25,28 @@ export async function openCamera(): Promise<MediaStream> {
   } catch {
     throw new Error('The camera didn’t open. Allow the camera for this site in your phone’s settings and try again.');
   }
+}
+
+// The front camera in a <video ref={video} onLoadedData={onReady}>, for as long as `on` is true.
+export function useCamera(on: boolean) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    let stream: MediaStream | null = null;
+    setError(null);
+    setReady(false);
+    openCamera().then(s => {
+      if (!live) { s.getTracks().forEach(t => t.stop()); return; }
+      stream = s;
+      if (video.current) { video.current.srcObject = s; void video.current.play().catch(() => undefined); }
+    }).catch((e: Error) => { if (live) setError(e.message); });
+    return () => { live = false; stream?.getTracks().forEach(t => t.stop()); };
+  }, [on, attempt]);
+  return { video, ready, error, onReady: () => setReady(true), retry: () => setAttempt(n => n + 1) };
 }
 
 // The current picture of the camera, made small enough to send on a slow connection.

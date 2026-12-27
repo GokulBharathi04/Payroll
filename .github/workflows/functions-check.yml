@@ -14,3 +14,5 @@ jobs:
           deno-version: v2.x
       - run: deno test --config supabase/functions/manage-users/deno.json supabase/functions/manage-users/
       - run: deno check --config supabase/functions/manage-users/deno.json supabase/functions/manage-users/index.ts
+      - run: deno test --config supabase/functions/clean-up-photos/deno.json supabase/functions/clean-up-photos/
+      - run: deno check --config supabase/functions/clean-up-photos/deno.json supabase/functions/clean-up-photos/index.ts

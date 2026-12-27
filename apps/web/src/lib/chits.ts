@@ -5,6 +5,10 @@ export type ChitGroup = {
   months: number; tickets: number; commission_type: 'amount' | 'percent'; commission_value: number; comparison_rate: number;
   start_month: string; status: 'planned' | 'running' | 'closed'; notes: string | null;
 };
+export type ChitCloseRequest = {
+  id: string; group_id: string; status: 'waiting' | 'approved' | 'declined' | 'cancelled'; requested_by: string; requested_by_name: string;
+  requested_at: string; decided_at: string | null; note: string | null;
+};
 export type FollowUpRow = {
   ticket_id: string; ticket_no: number; ticket_status: 'active' | 'closed'; name: string; employee_no: string | null; phone: string | null;
   due_id: string | null; due_month: string | null; chit_month: string | null; instalments_paid: number;
@@ -21,6 +25,12 @@ export type GroupMonth = {
 };
 export type ComparisonRow = { month_no: number; chit_amount: number; interest: number; total_interest: number; total: number; difference: number };
 export type Person = { employee_id: string; employee_no: string; full_name: string; phone: string | null; outlet_id: string; is_active: boolean };
+
+// The newest request to close a group, unless it was cancelled: that one needs no mention.
+export function latestCloseRequest(rows: ChitCloseRequest[] | null): ChitCloseRequest | null {
+  const newest = [...(rows ?? [])].sort((a, b) => b.requested_at.localeCompare(a.requested_at))[0];
+  return newest && newest.status !== 'cancelled' ? newest : null;
+}
 
 // The first day of the group's nth month, and the other way round.
 export function chitMonth(start: string, no: number): string {

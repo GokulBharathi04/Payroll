@@ -6,6 +6,7 @@ import { lastFour } from '../lib/employee';
 import { fmtDate } from '../lib/format';
 import type { OutletMove } from '../lib/assignments';
 import type { Employee, EmployeeLink, JobRole } from '../lib/types';
+import { MyAttendancePin } from './AttendancePins';
 import { ErrorNote, Loading, PageHeader, Section } from '../components/ui';
 
 // The employee's own details, read only.
@@ -71,6 +72,7 @@ export default function MyProfile({ employee }: { employee: EmployeeLink }) {
           {duties.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm">{duties.map((d, i) => <li key={i}>{d}</li>)}</ul>}
         </Section>
       )}
+      <MyAttendancePin employeeId={employee.id} />
       <p className="mt-4 text-sm text-muted">To change any of these, ask your payroll team.</p>
     </>
   );

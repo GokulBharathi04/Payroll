@@ -184,7 +184,7 @@ select is((select count(*)::int from public.chit_dues where ticket_id = pg_temp.
 select throws_like($$ select public.record_chit_draw(pg_temp.v('group'), 1, pg_temp.v('t4'), pg_temp.m(0) + 4, 'cash', null, true) $$, '%active ticket%', 'a closed ticket can''t take the chit');
 select public.close_chit_ticket(pg_temp.v('t3'), 'Left town');
 select is((select count(*)::int from public.chit_dues where ticket_id = pg_temp.v('t3')), 4, 'one that has taken it owes them all');
-select throws_like($$ select public.close_chit_group(pg_temp.v('group')) $$, '%haven''t taken%', 'a group closes when it is finished');
+select throws_like($$ select public.request_chit_close(pg_temp.v('group')) $$, '%haven''t taken%', 'a group closes when it is finished');
 
 -- Leaving
 select pg_temp.sign_in(1);

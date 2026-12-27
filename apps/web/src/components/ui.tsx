@@ -47,6 +47,33 @@ export function PageHeader({ title, subtitle, actions, back }: { title: ReactNod
   );
 }
 
+// A small button that opens a list of things done rarely.
+export function Menu({ label, items }: { label: string; items: { label: string; onClick: () => void }[] }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  return (
+    <div className="relative">
+      <Button variant="ghost" aria-label={label} title={label} aria-expanded={open} onClick={() => setOpen(o => !o)}>⋯</Button>
+      {open && <>
+        <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+        <ul className="absolute left-0 z-40 mt-1 min-w-48 sm:left-auto sm:right-0 rounded-md border border-line bg-white py-1 shadow-lg">
+          {items.map(i => (
+            <li key={i.label}>
+              <button type="button" className="block w-full whitespace-nowrap px-3 py-2 text-left text-sm hover:bg-slate-100"
+                onClick={() => { setOpen(false); i.onClick(); }}>{i.label}</button>
+            </li>
+          ))}
+        </ul>
+      </>}
+    </div>
+  );
+}
+
 export function Section({ title, actions, children, className, subtitle }: { title?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cx('mb-5 rounded-lg border border-line bg-white', className)}>

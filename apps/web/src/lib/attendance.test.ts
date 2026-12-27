@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { attendanceTabs, dayLabel, fmtClock, fmtMinutes, indiaTime, monthDays, needsAttention, nextMark, parsePlace, unpaidDays, weekStart, workTimes, type AttendanceDay } from './attendance';
+import { attendanceTabs, dayLabel, fmtClock, fmtMinutes, indiaDate, indiaTime, monthDays, needsAttention, nextMark, parsePlace, unpaidDays, weekStart, workTimes, type AttendanceDay } from './attendance';
 
 const day = (o: Partial<AttendanceDay>): AttendanceDay => ({
   employee_id: 'e1', work_date: '2027-02-03', outlet_id: 'o1', shift_id: 's1', status: 'present', first_in: null, last_out: null, worked_minutes: null,
@@ -59,8 +59,8 @@ test('the next mark follows the last one', () => {
 });
 test('tabs by role', () => {
   const t = (r: Parameters<typeof attendanceTabs>[0]) => attendanceTabs(r).map(x => x.id);
-  expect(t(['owner'])).toEqual(['today', 'month', 'requests', 'plan', 'overtime']);
-  expect(t(['supervisor'])).toEqual(['today', 'month', 'requests', 'plan']);
+  expect(t(['owner'])).toEqual(['today', 'month', 'requests', 'plan', 'pins', 'overtime']);
+  expect(t(['supervisor'])).toEqual(['today', 'month', 'requests', 'plan', 'pins']);
   expect(t(['manager'])).toEqual(['today', 'month', 'requests']);
   expect(t(['front_desk'])).toEqual([]);
 });
@@ -73,4 +73,9 @@ test('a location copied from a map', () => {
   expect(parsePlace(' 11.6643, 78.146 ')).toEqual({ latitude: 11.6643, longitude: 78.146 });
   expect(parsePlace('')).toEqual({ latitude: null, longitude: null });
   for (const bad of ['11.6643', '11.6643,', '95, 78', '11, 78, 3', 'here, there']) expect(() => parsePlace(bad)).toThrow('latitude, longitude');
+});
+
+test('the day in India', () => {
+  expect(indiaDate('2027-02-02T19:00:00Z')).toBe('2027-02-03');
+  expect(indiaDate('2027-02-02T18:00:00Z')).toBe('2027-02-02');
 });

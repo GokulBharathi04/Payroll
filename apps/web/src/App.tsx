@@ -31,6 +31,7 @@ import ChitGroupPage from './pages/ChitGroup';
 import Staff from './pages/Staff';
 import Attendance from './pages/Attendance';
 import MyAttendance from './pages/MyAttendance';
+import OutletPhone from './pages/OutletPhone';
 import { canSeeAttendance } from './lib/attendance';
 
 const ORG_KEY = 'payroll.org';
@@ -137,7 +138,7 @@ function SignedIn({ session }: { session: Session }) {
   };
   return (
     <OrgProvider value={value}>
-      <Shell value={value} />
+      {current.roles.includes('device') ? <OutletPhone /> : <Shell value={value} />}
     </OrgProvider>
   );
 }
