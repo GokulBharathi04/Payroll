@@ -99,7 +99,7 @@ export default function Overview() {
   );
 }
 
-// What each outlet's staff cost in a month, by the outlet each payslip belongs to.
+// What each outlet's staff cost in a month, by the outlet each person worked at.
 function LabourCost({ months }: { months: string[] }) {
   const { org, outlets } = useOrg();
   const [month, setMonth] = useState(months[0]);
@@ -108,9 +108,9 @@ function LabourCost({ months }: { months: string[] }) {
   }), [org.id, month]);
   const data = loaded?.month === month ? loaded.rows : null;   // never one month's costs under another
   const rows = [...(data ?? [])].sort((a, b) => toNum(b.employer_cost) - toNum(a.employer_cost));
-  const total = (k: 'payslips' | 'gross' | 'employer_cost') => rows.reduce((s, r) => s + toNum(r[k]), 0);
+  const total = (k: 'gross' | 'employer_cost') => rows.reduce((s, r) => s + toNum(r[k]), 0);
   return (
-    <Section title="Labour cost by outlet" subtitle="Each payslip counts at the home outlet on the last day of the month"
+    <Section title="Labour cost by outlet" subtitle="Split by the days worked at each outlet. A person who worked at two counts as staff at both."
       actions={<Select className="w-44" value={month} onChange={setMonth} options={months.map(m => ({ value: m, label: fmtMonth(m) }))} />}>
       <ErrorNote error={error} />
       {!data ? !error && <Loading /> : (
@@ -122,7 +122,7 @@ function LabourCost({ months }: { months: string[] }) {
             { label: 'Cost', num: true, render: r => <span className="font-medium">{fmtMoney(r.employer_cost)}</span> },
             { label: 'Status', render: r => r.is_final ? <Badge tone="green">Final</Badge> : <Badge tone="amber">Not approved yet</Badge> },
           ]}
-          footer={<tr className="font-semibold"><td>Total</td><td className="num">{total('payslips')}</td><td className="num">{fmtMoney(total('gross'))}</td><td className="num">{fmtMoney(total('employer_cost'))}</td><td /></tr>} />
+          footer={<tr className="font-semibold"><td>Total</td><td /><td className="num">{fmtMoney(total('gross'))}</td><td className="num">{fmtMoney(total('employer_cost'))}</td><td /></tr>} />
       )}
     </Section>
   );

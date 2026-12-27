@@ -5,7 +5,7 @@ import { useRoute, Link } from './lib/router';
 import { OrgProvider, type OrgContextValue } from './lib/org';
 import type { EmployeeLink, MemberRow, Outlet } from './lib/types';
 import { ROLE_LABELS, canRunDesk, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
-import { DESK_MENU, employeeMenu } from './lib/employee';
+import { ATTENDANCE_MENU, DESK_MENU, employeeMenu } from './lib/employee';
 import { Button, Loading, ToastProvider, cx } from './components/ui';
 import { loginGate, type LoginGate } from './lib/loginGate';
 import { stateName } from './lib/payroll';
@@ -29,6 +29,9 @@ import ParcelBills from './pages/ParcelBills';
 import Chits from './pages/Chits';
 import ChitGroupPage from './pages/ChitGroup';
 import Staff from './pages/Staff';
+import Attendance from './pages/Attendance';
+import MyAttendance from './pages/MyAttendance';
+import { canSeeAttendance } from './lib/attendance';
 
 const ORG_KEY = 'payroll.org';
 const readOrgKey = () => { try { return localStorage.getItem(ORG_KEY); } catch { return null; } };
@@ -142,6 +145,7 @@ function SignedIn({ session }: { session: Session }) {
 const NAV = [
   { to: '/', label: 'Overview', match: (p: string) => p === '/' },
   { to: '/payroll', label: 'Payroll runs', match: (p: string) => p.startsWith('/payroll') || p.startsWith('/payslips') },
+  ATTENDANCE_MENU,
   { to: '/uploads', label: 'Uploads', match: (p: string) => p.startsWith('/uploads') },
   { to: '/employees', label: 'Employees', match: (p: string) => p.startsWith('/employees') },
   ...DESK_MENU,
@@ -160,9 +164,11 @@ function Shell({ value }: { value: OrgContextValue }) {
   let page: ReactNode;
   if (canRunDesk(value.roles) && a === 'chits') page = b ? <ChitGroupPage id={b} /> : <Chits />;
   else if (canRunDesk(value.roles) && a === 'parcel-bills') page = <ParcelBills />;
+  else if (canSeeAttendance(value.roles) && a === 'attendance') page = <Attendance tab={b} />;
   else if (!office) {
     const me = value.employee;
     if (me && a === 'my' && b === 'payslips') page = c ? <MyPayslip id={c} employee={me} /> : <MyPayslips employee={me} />;
+    else if (me && a === 'my' && b === 'attendance') page = <MyAttendance employee={me} />;
     else if (me && a === 'my' && b === 'profile') page = <MyProfile employee={me} />;
     else if (a === 'staff' && value.roles.includes('manager')) page = <Staff />;
     else page = <Home />;

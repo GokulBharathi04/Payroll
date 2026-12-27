@@ -9,17 +9,17 @@ const link: EmployeeLink = {
 
 test('payroll staff keep the office menu', () => expect(employeeMenu(['payroll'], link)).toEqual([]));
 test('an owner who is also an employee keeps the office menu', () => expect(employeeMenu(['owner'], link)).toEqual([]));
-test('an employee gets home, payslips and profile', () =>
-  expect(employeeMenu([], link).map(i => [i.to, i.label])).toEqual([['/', 'Home'], ['/my/payslips', 'Payslips'], ['/my/profile', 'Profile']]));
+test('an employee gets home, attendance, payslips and profile', () =>
+  expect(employeeMenu([], link).map(i => [i.to, i.label])).toEqual([['/', 'Home'], ['/my/attendance', 'My attendance'], ['/my/payslips', 'Payslips'], ['/my/profile', 'Profile']]));
 test('a supervisor who is also an employee gets the employee menu', () =>
-  expect(employeeMenu(['supervisor'], link).map(i => i.label)).toEqual(['Home', 'Payslips', 'Profile']));
+  expect(employeeMenu(['supervisor'], link).map(i => i.label)).toEqual(['Home', 'Attendance', 'My attendance', 'Payslips', 'Profile']));
 test('the front desk gets chits and parcel bills', () =>
   expect(employeeMenu(['front_desk'], null).map(i => i.to)).toEqual(['/', '/chits', '/parcel-bills']));
-test('a manager gets staff, and no payroll', () => expect(employeeMenu(['manager'], null).map(i => i.to)).toEqual(['/', '/staff']));
-test('a supervisor who isn’t an employee gets home only', () => expect(employeeMenu(['supervisor'], null).map(i => i.to)).toEqual(['/']));
+test('a manager gets attendance and staff, and no payroll', () => expect(employeeMenu(['manager'], null).map(i => i.to)).toEqual(['/', '/attendance', '/staff']));
+test('a supervisor who isn’t an employee gets home and attendance', () => expect(employeeMenu(['supervisor'], null).map(i => i.to)).toEqual(['/', '/attendance']));
 test('a manager who is also an employee gets both', () =>
-  expect(employeeMenu(['manager'], link).map(i => i.to)).toEqual(['/', '/staff', '/my/payslips', '/my/profile']));
-test('payslips stays highlighted on a payslip', () => expect(employeeMenu([], link)[1].match('/my/payslips/abc')).toBe(true));
+  expect(employeeMenu(['manager'], link).map(i => i.to)).toEqual(['/', '/attendance', '/staff', '/my/attendance', '/my/payslips', '/my/profile']));
+test('payslips stays highlighted on a payslip', () => expect(employeeMenu([], link)[2].match('/my/payslips/abc')).toBe(true));
 test('home is highlighted only on home', () => expect(employeeMenu([], link)[0].match('/my/profile')).toBe(false));
 test('lastFour', () => {
   expect(lastFour('1234 5678 9012')).toBe('•••• 9012');
