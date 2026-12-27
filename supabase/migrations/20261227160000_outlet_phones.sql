@@ -179,37 +179,79 @@ returns uuid language sql stable security definer set search_path = '' as $$
   select coalesce((select id from exact), (select min(id::text)::uuid from digits having count(*) = 1));
 $$;
 
--- Finds the person by number and PIN. What is wrong comes back as an answer: an error would undo the count of wrong tries.
-create function private.check_attendance_pin(p_employee_no text, p_pin text, out problem text, out person public.employees)
-language plpgsql security definer set search_path = '' as $$
+-- The last PIN check of each outlet phone. A check and its answer are two calls, so two transactions: if one call did both,
+-- a tampered phone could make it fail for a wrong PIN, which undoes the count of wrong tries, and guess without end.
+create table private.device_checks (
+  user_id         uuid primary key references auth.users (id) on delete cascade,
+  organisation_id uuid not null references public.organisations (id) on delete cascade,
+  employee_id     uuid,
+  problem         text,
+  checked_at      timestamptz not null,
+  transaction_id  xid8 not null
+);
+alter table private.device_checks enable row level security;
+revoke all on private.device_checks from public, anon, authenticated;
+
+create function private.transaction_id()
+returns xid8 language sql volatile set search_path = '' as $$ select pg_catalog.pg_current_xact_id() $$;
+
+-- Checks a number and PIN and keeps the answer. It returns nothing and never fails for a wrong PIN.
+create function public.device_check_pin(p_employee_no text, p_pin text)
+returns void language plpgsql security definer set search_path = '' as $$
 declare
-  v_org uuid;
-  e     public.employees;
-  k     private.attendance_pins;
+  v_org     uuid;
+  v_id      uuid;
+  v_right   boolean;
+  v_problem text;
+  k         private.attendance_pins;
 begin
   select d.organisation_id into v_org from private.my_device() d;
   if v_org is null then raise exception 'This login isn''t an outlet phone' using errcode = '42501'; end if;
-  select * into e from public.employees x where x.id = private.find_employee_no(v_org, p_employee_no) for update;
-  if not found then problem := 'The employee number or PIN is wrong'; return; end if;
-  select * into k from private.attendance_pins x where x.employee_id = e.id for update;
-  if not found then problem := 'No attendance PIN yet. Ask your supervisor for one.'; return; end if;
-  if k.locked_until is null or k.locked_until <= private.mark_time() then
-    if k.pin_hash = extensions.crypt(coalesce(p_pin, ''), k.pin_hash) then
-      update private.attendance_pins set failed_attempts = 0, locked_until = null
-      where employee_id = e.id and (failed_attempts > 0 or locked_until is not null);
-      person := e;
-      return;
+  v_id := private.find_employee_no(v_org, p_employee_no);
+  select * into k from private.attendance_pins x where x.employee_id = v_id for update;
+  if v_id is null then
+    v_problem := 'The employee number or PIN is wrong';
+  elsif k.employee_id is null then
+    v_problem := 'No attendance PIN yet. Ask your supervisor for one.';
+  else
+    if k.locked_until is null or k.locked_until <= private.mark_time() then
+      v_right := k.pin_hash = extensions.crypt(coalesce(p_pin, ''), k.pin_hash);
+      update private.attendance_pins set
+        failed_attempts = case when v_right or k.failed_attempts >= 4 then 0 else k.failed_attempts + 1 end,
+        locked_until = case when not v_right and k.failed_attempts >= 4 then private.mark_time() + interval '15 minutes' end
+      where employee_id = v_id returning * into k;
     end if;
-    update private.attendance_pins set failed_attempts = case when k.failed_attempts >= 4 then 0 else k.failed_attempts + 1 end,
-      locked_until = case when k.failed_attempts >= 4 then private.mark_time() + interval '15 minutes' end
-    where employee_id = e.id returning * into k;
-    if k.locked_until is null then problem := 'The employee number or PIN is wrong'; return; end if;
+    v_problem := case
+      when k.locked_until is not null then format('Too many wrong tries. Try again at %s, or ask your supervisor for a new PIN.',
+        to_char(k.locked_until at time zone 'Asia/Kolkata', 'FMHH12:MI am'))
+      when not v_right then 'The employee number or PIN is wrong' end;
   end if;
-  problem := format('Too many wrong tries. Try again at %s, or ask your supervisor for a new PIN.',
-    to_char(k.locked_until at time zone 'Asia/Kolkata', 'FMHH12:MI am'));
+  insert into private.device_checks as c (user_id, organisation_id, employee_id, problem, checked_at, transaction_id)
+  values ((select auth.uid()), v_org, case when v_problem is null then v_id end, v_problem, private.mark_time(), private.transaction_id())
+  on conflict (user_id) do update set organisation_id = excluded.organisation_id, employee_id = excluded.employee_id,
+    problem = excluded.problem, checked_at = excluded.checked_at, transaction_id = excluded.transaction_id;
 end $$;
 
-create function public.device_person(p_employee_no text, p_pin text)
+-- Who the phone's last check found, for 5 minutes and until they mark, or what was wrong.
+create function private.checked_person(out problem text, out person public.employees)
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_org uuid;
+  c     private.device_checks;
+begin
+  select d.organisation_id into v_org from private.my_device() d;
+  if v_org is null then raise exception 'This login isn''t an outlet phone' using errcode = '42501'; end if;
+  select * into c from private.device_checks x where x.user_id = (select auth.uid()) and x.organisation_id = v_org;
+  -- The same words whatever the check found
+  if c.transaction_id = private.transaction_id() then raise exception 'Check the PIN first'; end if;
+  if c.checked_at > private.mark_time() - interval '5 minutes' then
+    if c.problem is not null then problem := c.problem; return; end if;
+    select * into person from public.employees e where e.id = c.employee_id and e.organisation_id = v_org and e.is_active for update;
+  end if;
+  if person.id is null then problem := 'Type your number and PIN again'; end if;
+end $$;
+
+create function public.device_person()
 returns table (problem text, employee_id uuid, full_name text, next_kind text, last_in_at timestamptz, agreed boolean, photo_required boolean)
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
@@ -218,7 +260,7 @@ declare
   e    public.employees;
   last public.attendance_marks;
 begin
-  select * into c from private.check_attendance_pin(p_employee_no, p_pin);
+  select * into c from private.checked_person();
   if c.problem is not null then
     problem := c.problem; return next; return;
   end if;
@@ -235,18 +277,19 @@ begin
 end $$;
 
 -- The person at the phone accepts the notice about location and photos. Returns what is wrong, or nothing.
-create function public.device_agree(p_employee_no text, p_pin text)
+-- p_employee_id is the person on the screen: it must still be the one whose PIN was checked.
+create function public.device_agree(p_employee_id uuid)
 returns text language plpgsql security definer set search_path = '' as $$
 declare c record;
 begin
-  select * into c from private.check_attendance_pin(p_employee_no, p_pin);
-  if c.problem is null then
-    update public.employees set attendance_consent_at = now() where id = (c.person).id and attendance_consent_at is null;
-  end if;
-  return c.problem;
+  select * into c from private.checked_person();
+  if c.problem is not null then return c.problem; end if;
+  if (c.person).id is distinct from p_employee_id then return 'Type your number and PIN again'; end if;
+  update public.employees set attendance_consent_at = now() where id = p_employee_id and attendance_consent_at is null;
+  return null;
 end $$;
 
-create function public.device_mark_attendance(p_employee_no text, p_pin text, p_kind text, p_latitude numeric, p_longitude numeric,
+create function public.device_mark_attendance(p_employee_id uuid, p_kind text, p_latitude numeric, p_longitude numeric,
   p_accuracy_m numeric, p_photo_path text)
 returns table (problem text, marked_at timestamptz, review_status text, review_reason text)
 language plpgsql security definer set search_path = '' as $$
@@ -255,11 +298,11 @@ declare
   c record;
   e public.employees;
 begin
-  select * into c from private.check_attendance_pin(p_employee_no, p_pin);
-  if c.problem is not null then
-    problem := c.problem; return next; return;
-  end if;
+  select * into c from private.checked_person();
   e := c.person;
+  problem := case when c.problem is not null then c.problem when e.id is distinct from p_employee_id then 'Type your number and PIN again' end;
+  if problem is not null then return next; return; end if;
+  delete from private.device_checks where user_id = (select auth.uid());
   return query select null::text, r.marked_at, r.review_status, r.review_reason
   from private.record_mark(e, p_kind, p_latitude, p_longitude, p_accuracy_m, p_photo_path, (select d.outlet_id from private.my_device() d)) r;
 end $$;
@@ -383,7 +426,7 @@ end $$;
 
 -- ---------------------------------------------------------------------------
 -- Deleting old photos. SQL can't delete a stored file, so the clean-up-photos Edge Function does, asked by a nightly job.
--- The job sends a token that works for this one job for 10 minutes; the function hands it back here to be checked.
+-- The job sends a new token that works only for this, for 10 minutes; the function hands it back here to be checked.
 -- ---------------------------------------------------------------------------
 create table private.app_settings (key text primary key, value text not null);   -- functions_url: set by hand for each project
 create table private.job_tokens (
@@ -402,6 +445,10 @@ declare
   v_token uuid;
 begin
   if v_url is null then return null; end if;
+  -- photos deleted on an earlier night whose marks weren't told
+  update public.attendance_marks m set photo_path = null
+  where m.photo_path is not null and m.marked_at < now() - interval '60 days'
+    and not exists (select 1 from storage.objects f where f.bucket_id = 'attendance-photos' and f.name = m.photo_path);
   delete from private.job_tokens where created_at < now() - interval '10 minutes';
   insert into private.job_tokens (job) values ('photos') returning token into v_token;
   return net.http_post(url := v_url || '/clean-up-photos', body := jsonb_build_object('token', v_token), timeout_milliseconds := 60000);
@@ -416,8 +463,9 @@ begin
   end if;
 end $$;
 
--- Photos older than their organisation keeps them, also ones taken but never used for a mark.
-create function public.admin_old_photos(p_token uuid, p_limit integer)
+-- Photos older than their organisation keeps them, also ones taken but never used for a mark. p_skip: the ones that
+-- couldn't be deleted, which come first again.
+create function public.admin_old_photos(p_token uuid, p_limit integer, p_skip integer default 0)
 returns setof text language plpgsql stable security definer set search_path = '' as $$
 begin
   perform private.check_job_token(p_token, 'photos');
@@ -425,7 +473,7 @@ begin
   select f.name from storage.objects f
   left join public.organisation_settings s on s.organisation_id::text = split_part(f.name, '/', 1)
   where f.bucket_id = 'attendance-photos' and f.created_at < now() - make_interval(days => coalesce(s.photo_retention_days, 90))
-  order by f.created_at limit p_limit;
+  order by f.created_at limit p_limit offset p_skip;
 end $$;
 
 create function public.admin_photos_deleted(p_token uuid, p_names text[])
@@ -440,18 +488,18 @@ end $$;
 -- ---------------------------------------------------------------------------
 revoke execute on function private.easy_pin(text), private.save_attendance_pin(uuid, uuid, text),
   private.record_mark(public.employees, text, numeric, numeric, numeric, text, uuid), private.my_device(), private.find_employee_no(uuid, text),
-  private.check_attendance_pin(text, text), private.device_photo_ok(text), private.request_photo_cleanup(), private.check_job_token(uuid, text)
+  private.checked_person(), private.transaction_id(), private.device_photo_ok(text), private.request_photo_cleanup(), private.check_job_token(uuid, text)
 from public, anon, authenticated;
 grant execute on function private.device_photo_ok(text) to authenticated;
 
 revoke execute on function public.set_attendance_pin(uuid), public.set_my_attendance_pin(text), public.attendance_pin_status(uuid),
-  public.device_person(text, text), public.device_agree(text, text),
-  public.device_mark_attendance(text, text, text, numeric, numeric, numeric, text) from public, anon;
+  public.device_check_pin(text, text), public.device_person(), public.device_agree(uuid),
+  public.device_mark_attendance(uuid, text, numeric, numeric, numeric, text) from public, anon;
 grant execute on function public.set_attendance_pin(uuid), public.set_my_attendance_pin(text), public.attendance_pin_status(uuid),
-  public.device_person(text, text), public.device_agree(text, text),
-  public.device_mark_attendance(text, text, text, numeric, numeric, numeric, text) to authenticated;
+  public.device_check_pin(text, text), public.device_person(), public.device_agree(uuid),
+  public.device_mark_attendance(uuid, text, numeric, numeric, numeric, text) to authenticated;
 
 revoke execute on function public.admin_device_username(uuid, uuid, uuid), public.admin_add_device_login(uuid, uuid, uuid, uuid),
-  public.admin_old_photos(uuid, integer), public.admin_photos_deleted(uuid, text[]) from public, anon, authenticated;
+  public.admin_old_photos(uuid, integer, integer), public.admin_photos_deleted(uuid, text[]) from public, anon, authenticated;
 grant execute on function public.admin_device_username(uuid, uuid, uuid), public.admin_add_device_login(uuid, uuid, uuid, uuid),
-  public.admin_old_photos(uuid, integer), public.admin_photos_deleted(uuid, text[]) to service_role;
+  public.admin_old_photos(uuid, integer, integer), public.admin_photos_deleted(uuid, text[]) to service_role;

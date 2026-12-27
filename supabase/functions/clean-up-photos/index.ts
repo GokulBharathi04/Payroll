@@ -14,8 +14,8 @@ Deno.serve(async (req) => {
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
   const deps: Deps = {
-    async listOld(token, limit) {
-      const { data, error } = await admin.rpc('admin_old_photos', { p_token: token, p_limit: limit });
+    async listOld(token, limit, skip) {
+      const { data, error } = await admin.rpc('admin_old_photos', { p_token: token, p_limit: limit, p_skip: skip });
       if (error) throw error;
       return data as string[];
     },

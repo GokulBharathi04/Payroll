@@ -11,8 +11,8 @@ import { Button, cx, ErrorNote, Modal } from '../components/ui';
 type Marked = { problem: string | null; marked_at: string; review_status: 'ok' | 'needs_review'; review_reason: ReviewReason | null };
 type Step = 'number' | 'pin' | 'agree' | 'mark' | 'done';
 
-const IDLE_MS = 45_000;   // back to the start when someone walks away
-const DONE_MS = 6_000;
+// Back to the start when someone walks away. Reading the notice takes longer.
+const IDLE_MS: Record<Step, number> = { number: 45_000, pin: 45_000, agree: 120_000, mark: 45_000, done: 6_000 };
 
 // The whole screen of the phone kept at an outlet: number, PIN, photo, done, and back to the start for the next person.
 export default function OutletPhone() {
@@ -65,7 +65,7 @@ function MarkOnce({ onFinished }: { onFinished: () => void }) {
   const waiting = step !== 'number' || no !== '';
   useEffect(() => {
     if (!waiting || busy) return;
-    const t = setTimeout(onFinished, step === 'done' ? DONE_MS : IDLE_MS);
+    const t = setTimeout(onFinished, IDLE_MS[step]);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, busy, step, touched]);
@@ -75,7 +75,8 @@ function MarkOnce({ onFinished }: { onFinished: () => void }) {
   const checkPin = (typed: string) => act(async () => {
     let p: PhonePerson;
     try {
-      p = await run<PhonePerson>(sb.rpc('device_person', { p_employee_no: no, p_pin: typed }).single());
+      await run(sb.rpc('device_check_pin', { p_employee_no: no, p_pin: typed }));
+      p = await run<PhonePerson>(sb.rpc('device_person').single());
     } catch (e) { setPin(''); throw e; }
     if (p.problem) return refuse(p.problem);
     setPerson(p);
@@ -89,7 +90,8 @@ function MarkOnce({ onFinished }: { onFinished: () => void }) {
     if (next.length === PIN_LENGTH && next !== pin) void checkPin(next);
   };
   const agree = () => act(async () => {
-    const problem = await run<string | null>(sb.rpc('device_agree', { p_employee_no: no, p_pin: pin }));
+    if (!person) return;
+    const problem = await run<string | null>(sb.rpc('device_agree', { p_employee_id: person.employee_id }));
     if (problem) return refuse(problem);
     setStep('mark');
   });
@@ -98,7 +100,7 @@ function MarkOnce({ onFinished }: { onFinished: () => void }) {
     const picture = person.photo_required && camera.video.current ? await takePicture(camera.video.current) : null;
     const [path, at] = await Promise.all([picture && uploadAttendancePhoto(org.id, person.employee_id, picture), currentPosition()]);
     const r = await run<Marked>(sb.rpc('device_mark_attendance', {
-      p_employee_no: no, p_pin: pin, p_kind: person.next_kind, p_latitude: at?.latitude ?? null, p_longitude: at?.longitude ?? null,
+      p_employee_id: person.employee_id, p_kind: person.next_kind, p_latitude: at?.latitude ?? null, p_longitude: at?.longitude ?? null,
       p_accuracy_m: at?.accuracy ?? null, p_photo_path: path,
     }).single());
     if (r.problem) return refuse(r.problem);

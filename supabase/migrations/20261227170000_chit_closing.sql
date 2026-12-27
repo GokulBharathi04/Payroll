@@ -58,13 +58,19 @@ begin
   return v_id;
 end $$;
 
-create or replace function public.close_chit_group(p_group_id uuid)
+-- p_request_id: the request the owner is looking at, so one cancelled meanwhile isn't approved.
+drop function public.close_chit_group(uuid);
+create function public.close_chit_group(p_group_id uuid, p_request_id uuid default null)
 returns void language plpgsql security definer set search_path = '' as $$
 declare g public.chit_groups;
 begin
   g := private.chit_group_for(p_group_id, 'running');
   if g.organisation_id not in (select private.owner_organisation_ids()) then
     raise exception 'Only the owner can close a chit group' using errcode = '42501';
+  end if;
+  if p_request_id is not null and not exists (
+    select 1 from public.chit_close_requests r where r.id = p_request_id and r.group_id = g.id and r.status = 'waiting') then
+    raise exception 'This request is no longer waiting';
   end if;
   perform private.check_chit_finished(g.id);
   update public.chit_close_requests set status = 'approved', decided_by = (select auth.uid()), decided_at = now()
@@ -114,5 +120,5 @@ begin
 end $$;
 
 revoke execute on function private.check_chit_finished(uuid), private.my_name(uuid), private.chit_close_request_for(uuid) from public, anon, authenticated;
-revoke execute on function public.request_chit_close(uuid), public.decline_chit_close(uuid, text), public.cancel_chit_close(uuid) from public, anon;
-grant execute on function public.request_chit_close(uuid), public.decline_chit_close(uuid, text), public.cancel_chit_close(uuid) to authenticated;
+revoke execute on function public.close_chit_group(uuid, uuid), public.request_chit_close(uuid), public.decline_chit_close(uuid, text), public.cancel_chit_close(uuid) from public, anon;
+grant execute on function public.close_chit_group(uuid, uuid), public.request_chit_close(uuid), public.decline_chit_close(uuid, text), public.cancel_chit_close(uuid) to authenticated;

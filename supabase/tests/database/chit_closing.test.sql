@@ -1,6 +1,6 @@
 -- Closing a chit group: the front desk and payroll ask, only the owner closes.
 begin;
-select plan(34);
+select plan(36);
 
 insert into auth.users (id, email, aud, role) values
   ('c2000000-0000-0000-0000-000000000001', 'close-owner@example.com', 'authenticated', 'authenticated'),
@@ -98,7 +98,9 @@ select throws_like($$ select public.close_chit_group(pg_temp.v('done')) $$, '%st
 select isnt(pg_temp.request('done'), null, 'and leaves the request waiting');
 select public.record_chit_payment((select d.id from public.chit_dues d join public.chit_tickets t on t.id = d.ticket_id where t.group_id = pg_temp.v('done')
   and not exists (select 1 from public.chit_payments p where p.due_id = d.id and p.voided_at is null)), 1000, 'cash', date_trunc('month', now() at time zone 'Asia/Kolkata')::date, null);
-select lives_ok($$ select public.close_chit_group(pg_temp.v('done')) $$, 'the owner closes it');
+select throws_like($$ select public.close_chit_group(pg_temp.v('done'), pg_temp.v('first')) $$, '%no longer waiting%', 'not for a request already decided');
+select throws_like($$ select public.close_chit_group(pg_temp.v('own'), pg_temp.request('done')) $$, '%no longer waiting%', 'or one for another group');
+select lives_ok($$ select public.close_chit_group(pg_temp.v('done'), pg_temp.request('done')) $$, 'the owner closes it');
 select is(pg_temp.status('done'), 'closed', 'and it is closed');
 select results_eq($$ select status, decided_by from public.chit_close_requests where group_id = pg_temp.v('done') order by requested_at desc, status limit 1 $$,
   $$ values ('approved', 'c2000000-0000-0000-0000-000000000001'::uuid) $$, 'the request is approved');

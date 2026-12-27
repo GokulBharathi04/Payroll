@@ -18,13 +18,13 @@
 ## Decisions made here
 
 1. The attendance PIN has 4 digits and is separate from the sign-in PIN. Five wrong tries lock it for 15 minutes; a new PIN unlocks it. Easy PINs (all the same digit, 1234, 4321) are refused.
-2. A wrong PIN is an answer, not an error: an error would roll back the count of wrong tries.
+2. Checking a PIN and reading the answer are two calls (`device_check_pin`, then `device_person`), found in review: PostgREST lets the caller turn an answer into an error, which rolls back the count of wrong tries. The interfaces below are from before this.
 3. Owner, payroll and the supervisor of the person's outlet give a new PIN, shown once. Employees with a login can choose their own under Profile. Nobody gives a PIN to themselves this way.
 4. A person who doesn't work at that outlet that day can still mark; it waits for a review (`other_outlet`). The phone's own location is checked too, so a phone taken home doesn't count.
 5. The notice about location and photos is read and accepted on the outlet phone, once, by people who haven't.
 6. An outlet phone's login has no other role and isn't asked to change its password. To move a phone to another outlet, remove its login and make a new one.
 7. Photos are kept 90 days, and the owner can choose 60 to 365. Never less than 60, because last month's attendance can be checked until the 15th.
-8. The nightly job needs `functions_url` in `private.app_settings`, set once per project by hand. Without it nothing is deleted. The token it sends works once per run, for 10 minutes, so there is no shared secret to keep.
+8. The nightly job needs `functions_url` in `private.app_settings`, set once per project by hand. Without it nothing is deleted. The token it sends is new each night and works for 10 minutes, so there is no shared secret to keep.
 
 ## Review Focus
 
@@ -75,4 +75,4 @@ two steps are the same with or without a request; approving checks everything ag
 ### Task 5: Check, review, pull request
 
 - [x] Walk through it in a browser with real storage
-- [ ] One review of the whole branch; fix what matters; docs; pull request
+- [x] One review of the whole branch; fix what matters; docs; pull request

@@ -108,11 +108,12 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - Photos: private bucket `attendance-photos`, `<organisation_id>/<employee_id>/<yyyy-mm>/<uuid>.jpg`, needs the employee's
   consent (`give_attendance_consent`; asked again when photos are switched on). Managers can't open photos.
 - Outlet phones: a login with the one role `device` and one outlet (`create_device_login` in `manage-users`), which reads no
-  tables about people. `device_person`, `device_agree` and `device_mark_attendance` take the employee number and a 4-digit
-  attendance PIN (`private.attendance_pins`, hashed, five wrong tries lock it for 15 minutes). A wrong PIN is returned in
-  `problem`, never raised, or the count of tries would roll back. Both ways of marking use `private.record_mark`.
+  tables about people. `device_check_pin` takes the employee number and a 4-digit attendance PIN (`private.attendance_pins`,
+  hashed, five wrong tries lock it for 15 minutes); `device_person`, `device_agree` and `device_mark_attendance` work for the
+  person it found. The check returns nothing, and the others refuse to run in the same transaction: a caller that sees the
+  answer in the transaction that counts the try could undo it and guess forever. Never merge the two. Both ways of marking use `private.record_mark`.
 - Old photos: `private.request_photo_cleanup` (pg_cron, 02:20 India time) calls the `clean-up-photos` Edge Function with a
-  one-time token (`private.job_tokens`); it deletes files older than `photo_retention_days`. It does nothing until
+  token that works for 10 minutes (`private.job_tokens`); it deletes files older than `photo_retention_days`. It does nothing until
   `functions_url` is set in `private.app_settings`, by hand in each project. That function has `verify_jwt` off.
 - `private.mark_time()` is the clock for marks; tests replace it. In SQL, `least`/`greatest` ignore nulls: guard them.
 

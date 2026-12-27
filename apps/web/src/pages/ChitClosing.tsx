@@ -16,6 +16,7 @@ export function useChitClosing(group: ChitGroup | undefined, onChanged: () => Pr
   const toast = useToast();
   const isOwner = roles.includes('owner');
   const [step, setStep] = useState<'warning' | 'final' | 'decline' | null>(null);
+  const [seen, setSeen] = useState<string | null>(null);   // the request that was waiting when the dialog opened
   const { busy, error, setError, act } = useAction();
   const id = group?.status === 'running' ? group.id : null;
   const requests = useLoad(async () => (id
@@ -24,12 +25,16 @@ export function useChitClosing(group: ChitGroup | undefined, onChanged: () => Pr
   const latest = latestCloseRequest(requests.data);
   const waiting = latest?.status === 'waiting' ? latest : null;
 
-  const open = (s: 'warning' | 'decline') => { setError(null); setStep(s); };
+  const open = (s: 'warning' | 'decline') => { setError(null); setSeen(waiting?.id ?? null); setStep(s); };
   const close = () => { setError(null); setStep(null); };
   const finish = async (text: string) => { setStep(null); await Promise.all([requests.reload(), onChanged()]); toast(text); };
-  const ask = () => act(async () => { await run(sb.rpc('request_chit_close', { p_group_id: id })); await finish('Sent to the owner'); });
-  const closeGroup = () => act(async () => { await run(sb.rpc('close_chit_group', { p_group_id: id })); await finish('Chit group closed'); });
-  const cancel = () => act(async () => { await run(sb.rpc('cancel_chit_close', { p_request_id: waiting!.id })); await finish('Request cancelled'); });
+  // When it is refused, someone else may have decided meanwhile: show how things are now, with the error.
+  const attempt = (fn: () => Promise<void>) => act(async () => {
+    try { await fn(); } catch (e) { await Promise.all([requests.reload(), onChanged()]); throw e; }
+  });
+  const ask = () => attempt(async () => { await run(sb.rpc('request_chit_close', { p_group_id: id })); await finish('Sent to the owner'); });
+  const closeGroup = () => attempt(async () => { await run(sb.rpc('close_chit_group', { p_group_id: id, p_request_id: seen })); await finish('Chit group closed'); });
+  const cancel = () => attempt(async () => { await run(sb.rpc('cancel_chit_close', { p_request_id: waiting!.id })); await finish('Request cancelled'); });
 
   if (!group || !id) return { menu: null, notice: null, dialogs: null };
 
@@ -72,7 +77,7 @@ export function useChitClosing(group: ChitGroup | undefined, onChanged: () => Pr
       </ul>
     </Modal>
     <ReasonModal open={step === 'decline'} title="Decline closing this chit group?" confirmLabel="Decline" onClose={close}
-      onConfirm={async reason => { await run(sb.rpc('decline_chit_close', { p_request_id: waiting!.id, p_reason: reason })); await finish('Request declined'); }} />
+      onConfirm={async reason => { await run(sb.rpc('decline_chit_close', { p_request_id: seen, p_reason: reason })); await finish('Request declined'); }} />
   </>;
   return { menu, notice, dialogs };
 }

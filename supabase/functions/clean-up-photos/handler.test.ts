@@ -10,9 +10,9 @@ function fake(old: string[], stuck: string[] = []) {
   const errors: string[] = [];
   let lists = 0;
   const deps: Deps = {
-    listOld: (token, limit) => {
+    listOld: (token, limit, skip) => {
       lists++;
-      return token === TOKEN ? Promise.resolve(old.slice(0, limit)) : Promise.reject({ code: '42501', message: 'Not allowed' });
+      return token === TOKEN ? Promise.resolve(old.slice(skip, skip + limit)) : Promise.reject({ code: '42501', message: 'Not allowed' });
     },
     remove: (names) => {
       const gone = names.filter((n) => !stuck.includes(n));
@@ -57,7 +57,15 @@ Deno.test('a photo that stays is not forgotten, and doesn\'t loop forever', asyn
   const f = fake(all, all);
   assertEquals(await handle({ token: TOKEN }, f.deps, 3), { status: 200, body: { deleted: 0 } });
   assertEquals(f.forgotten, []);
-  assertEquals(f.lists(), 1);
+  assertEquals(f.lists(), 2);
+  assertEquals(f.errors.length, 1);
+});
+
+Deno.test('photos that stay don\'t hold up the others', async () => {
+  const all = photos(10);
+  const f = fake(all, all.slice(0, 4));
+  assertEquals(await handle({ token: TOKEN }, f.deps, 3), { status: 200, body: { deleted: 6 } });
+  assertEquals(f.left(), all.slice(0, 4));
   assertEquals(f.errors.length, 1);
 });
 
