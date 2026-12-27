@@ -139,7 +139,8 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - Capacitor 9 wraps the web build (`apps/web`, app id `com.pickurpixel.payroll`, no native plugins). It needs
   Node 24. After a web build, run `npx cap sync android`.
 - `apps/web/android` is generated. Hand edits are only in `app/build.gradle` (version, signing),
-  `AndroidManifest.xml` (`allowBackup` off, so the session isn't backed up) and `MainActivity.java` (back button).
+  `AndroidManifest.xml` (`allowBackup` off, so the session isn't backed up; camera and location permissions, never background
+  location: Capacitor's web view asks for them when `getUserMedia` and `navigator.geolocation` are used, so no plugins) and `MainActivity.java` (back button).
 - `android.yml` builds the debug APK on every change and, when the four `ANDROID_*` secrets exist, a signed release
   bundle. Uploads to Google Play are by hand. Steps are in the README.
 

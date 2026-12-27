@@ -44,6 +44,13 @@ jobs:
       - name: Build the test APK
         working-directory: apps/web/android
         run: ./gradlew assembleDebug
+      - name: Check what the app may ask for
+        working-directory: apps/web/android
+        run: |
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee permissions.txt
+          for p in CAMERA ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION; do grep -q "android.permission.$p'" permissions.txt; done
+          ! grep -E "BACKGROUND_LOCATION|RECORD_AUDIO" permissions.txt
       - uses: actions/upload-artifact@v4
         with:
           name: payroll-debug-apk
