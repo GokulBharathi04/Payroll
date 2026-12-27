@@ -91,17 +91,19 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   day; never write it by hand. All writes go through functions. pg_cron closes each day at 00:10 India time.
 - `organisation_settings.attendance_from` (first of a month, owner only) turns it on for payroll. From then `calculate_payroll_run`
   takes unpaid days from attendance (`payslip_worked_days.source`: `start`, `attendance` or `manual`; typed or uploaded values
-  are kept until `use_attendance`). People without a shift are never tracked. Such a payroll can be approved only after
+  are kept until `use_attendance`). People without a shift are never tracked
+  (`set_schedule` with no shift stops it), and days before a first shift stay paid, which the payroll page points out. Such a payroll can be approved only after
   the month ends, with no marks, overtime or leave waiting.
-- A mark is `ok` inside the outlet's radius with a good enough location; otherwise it waits for a review but still counts.
+- A mark is `ok` inside the outlet's radius with a good enough location; otherwise it waits for a review and doesn't count until approved.
   The database decides time, day and outlet; the browser sends only position and photo path. A day without an "out" counts
   as worked and is flagged. No planned or usual day off: the first absence of the week is the weekly off.
+- A short day on a paid day off costs nothing.
 - Supervisors (own outlets), payroll and owner review marks, correct days and plan shifts. Managers, payroll and owner request
   overtime. Only owner and payroll decide overtime and leave, paid or unpaid. Nobody reviews, corrects or decides their own.
 - Last month's attendance can be changed until the 15th (`PR001`, `PR002`), and never once that person's payroll is approved.
 - Overtime is on payslips only with `ot_in_payroll`; otherwise it is paid from `overtime_report`.
 - Photos: private bucket `attendance-photos`, `<organisation_id>/<employee_id>/<yyyy-mm>/<uuid>.jpg`, needs the employee's
-  consent (`give_attendance_consent`). Managers can't open photos.
+  consent (`give_attendance_consent`; asked again when photos are switched on). Managers can't open photos.
 - `private.mark_time()` is the clock for marks; tests replace it. In SQL, `least`/`greatest` ignore nulls: guard them.
 
 ## Employee files and uploads

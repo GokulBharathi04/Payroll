@@ -58,7 +58,7 @@ create table public.employee_schedules (
   id              uuid primary key default gen_random_uuid(),
   organisation_id uuid not null,
   employee_id     uuid not null,
-  shift_id        uuid not null,
+  shift_id        uuid,                                   -- null = not tracked from this date
   effective_from  date not null,
   usual_off_day   smallint check (usual_off_day between 0 and 6),   -- 0 = Sunday; used in weeks with nothing planned
   created_by      uuid,
@@ -328,14 +328,20 @@ end $$;
 -- ---------------------------------------------------------------------------
 -- Working out the days
 -- ---------------------------------------------------------------------------
--- Works in whole weeks (Monday to Sunday), because one absence can be the week's off. Days in an approved payroll,
--- before last month, or after today are left alone. A changed day sends a calculated payroll back to draft.
+create function private.shift_on(p_employee_id uuid, p_on date)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select x.shift_id from public.employee_schedules x
+  where x.employee_id = p_employee_id and x.effective_from <= p_on order by x.effective_from desc limit 1;
+$$;
+
+-- Works in whole weeks (Monday to Sunday), because one absence can be the week's off. Days in an approved payroll
+-- or after today are left alone. Older months still open are worked out too, so a late review counts. A changed day sends a calculated payroll back to draft.
 create function private.compute_attendance(p_employee_id uuid, p_from date, p_to date)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   e         public.employees;
   v_today   date := private.today_in_india();
-  v_oldest  date := (date_trunc('month', v_today::timestamp) - interval '1 month')::date;
+  v_oldest  date;                -- nothing to work out before this
   v_week    date;
   d         date;
   r         public.attendance_days;
@@ -360,6 +366,11 @@ declare
 begin
   select * into e from public.employees where id = p_employee_id;
   if not found or p_to < p_from then return; end if;
+  v_oldest := least((select min(x.effective_from) from public.employee_schedules x where x.employee_id = e.id),
+                    (select min(x.work_date) from public.attendance_marks x where x.employee_id = e.id),
+                    (select min(x.work_date) from public.attendance_corrections x where x.employee_id = e.id),
+                    (select min(x.work_date) from public.attendance_days x where x.employee_id = e.id));
+  if v_oldest is null then return; end if;
   v_week := date_trunc('week', greatest(p_from, v_oldest)::timestamp)::date;
   perform private.lock_attendance(p_employee_id, v_week, v_today);
 
@@ -368,19 +379,17 @@ begin
     v_planned := exists (select 1 from public.off_days o where o.employee_id = e.id and o.off_date between v_week and v_week + 6);
     v_has_off := v_planned;
     for d in select g::date from generate_series(v_week::timestamp, least(v_week + 6, v_today)::timestamp, interval '1 day') g loop
-      if d < v_oldest or private.attendance_frozen(e.id, d) then
+      if private.attendance_frozen(e.id, d) then
         v_has_off := v_has_off or exists (
           select 1 from public.attendance_days x where x.employee_id = e.id and x.work_date = d and x.status = 'weekly_off');
         continue;
       end if;
       continue when d < e.date_of_joining or d > e.date_of_leaving;
 
-      s := null; v_usual := null;
       select x.usual_off_day into v_usual from public.employee_schedules x
       where x.employee_id = e.id and x.effective_from <= d order by x.effective_from desc limit 1;
+      select * into s from public.shifts x where x.id = private.shift_on(e.id, d);
       v_tracked := found;
-      select sh.* into s from public.employee_schedules x join public.shifts sh on sh.id = x.shift_id
-      where x.employee_id = e.id and x.effective_from <= d order by x.effective_from desc limit 1;
       v_has_off := v_has_off or v_usual is not null;
 
       r := null;
@@ -431,9 +440,7 @@ begin
       elsif r.first_in is not null then
         r.status := case when r.worked_minutes < s.half_day_minutes and v_open is null then 'half_day' else 'present' end;
         if d = v_today then r.status := 'present'; end if;       -- the day isn't over
-      elsif not v_tracked then
-        continue when r.pending_reviews = 0 and r.ot_minutes = 0;
-        r.status := 'absent';
+      elsif not v_tracked then continue;                         -- overtime alone doesn't make them absent
       elsif v_holiday then r.status := 'holiday';
       elsif v_off then r.status := 'weekly_off';
       elsif v_on_leave then r.status := case when v_leave then 'paid_leave' else 'unpaid_leave' end;
@@ -468,7 +475,7 @@ begin
 
     with gone as (
       delete from public.attendance_days a
-      where a.employee_id = e.id and a.work_date between greatest(v_week, v_oldest) and v_week + 6
+      where a.employee_id = e.id and a.work_date between v_week and v_week + 6
         and not private.attendance_frozen(e.id, a.work_date)
         and not exists (select 1 from unnest(v_rows) n where n.work_date = a.work_date)
       returning a.work_date),
@@ -498,7 +505,12 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare e record;
 begin
   for e in select distinct x.employee_id as id from public.employee_schedules x order by 1 loop
-    perform private.compute_attendance(e.id, private.today_in_india() - 1, private.today_in_india());
+    begin   -- one person's trouble doesn't leave the day open for everybody
+      perform 1 from public.employees x where x.id = e.id for update;
+      perform private.compute_attendance(e.id, private.today_in_india() - 1, private.today_in_india());
+    exception when others then
+      raise warning 'Attendance of % not closed: %', e.id, sqlerrm;
+    end;
   end loop;
 end $$;
 select cron.schedule('payroll-close-attendance-day', '40 18 * * *', 'select private.close_attendance_day()');
@@ -574,6 +586,7 @@ begin
   return p_id;
 end $$;
 
+-- An empty shift stops tracking from that date. Only for people whose home is one of the caller's outlets.
 create function public.set_schedule(p_employee_id uuid, p_shift_id uuid, p_from date, p_usual_off_day integer)
 returns void language plpgsql security definer set search_path = '' as $$
 declare e public.employees;
@@ -581,12 +594,15 @@ begin
   e := private.employee_for_attendance(p_employee_id, p_from, '{supervisor}');
   perform private.check_attendance_date(p_from);
   if p_from < e.date_of_joining then raise exception '% joined on %', e.full_name, to_char(e.date_of_joining, 'DD Mon YYYY'); end if;
-  if not exists (select 1 from public.shifts s where s.id = p_shift_id and s.organisation_id = e.organisation_id and s.is_active) then
+  if private.home_outlet_on(e.id, p_from) not in (select private.role_outlet_ids('{supervisor}')) then
+    raise exception '% is only helping out. Their home outlet sets the shift.', e.full_name using errcode = '42501';
+  end if;
+  if p_shift_id is not null and not exists (select 1 from public.shifts s where s.id = p_shift_id and s.organisation_id = e.organisation_id and s.is_active) then
     raise exception 'Choose a shift';
   end if;
   perform private.hold_attendance(e.id, p_from, greatest(p_from, private.today_in_india()));
   insert into public.employee_schedules (organisation_id, employee_id, shift_id, effective_from, usual_off_day, created_by)
-  values (e.organisation_id, e.id, p_shift_id, p_from, p_usual_off_day, (select auth.uid()))
+  values (e.organisation_id, e.id, p_shift_id, p_from, case when p_shift_id is not null then p_usual_off_day end, (select auth.uid()))
   on conflict (employee_id, effective_from) do update set shift_id = excluded.shift_id, usual_off_day = excluded.usual_off_day, created_by = excluded.created_by;
   perform private.compute_attendance(e.id, p_from, private.today_in_india());
 end $$;
@@ -623,11 +639,15 @@ begin
   end loop;
 end $$;
 
--- Shared by adding and deleting: the date must be open, and no payroll for that month approved.
+-- Shared by adding and deleting: the date must be open, and no payroll for that month approved. A day that has come
+-- can change people's pay, a supervisor's own too, so only payroll changes it.
 create function private.check_holiday_date(p_organisation_id uuid, p_date date)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   perform private.check_attendance_date(p_date);
+  if p_date <= private.today_in_india() and p_organisation_id not in (select private.payroll_organisation_ids()) then
+    raise exception 'Only the owner or payroll can change holidays up to today' using errcode = '42501';
+  end if;
   perform 1 from public.payroll_runs r
   where r.organisation_id = p_organisation_id and r.period_month = date_trunc('month', p_date::timestamp)::date order by r.id for update;
   if exists (select 1 from public.payroll_runs r where r.organisation_id = p_organisation_id
@@ -735,7 +755,7 @@ declare
   v_distance numeric;
 begin
   select * into e from public.employees x where x.id in (select private.my_employee_ids()) for update;
-  if not found or e.date_of_leaving < v_today then raise exception 'Only employees can mark attendance' using errcode = '42501'; end if;
+  if not found or e.date_of_leaving < v_today - 1 then raise exception 'Only employees can mark attendance' using errcode = '42501'; end if;
   if v_today < e.date_of_joining then raise exception 'You can mark attendance from %', to_char(e.date_of_joining, 'DD Mon YYYY'); end if;
   if p_kind is null or p_kind not in ('in', 'out') then raise exception 'Choose in or out'; end if;
   if e.attendance_consent_at is null then raise exception 'Read and accept the notice about location and photo first'; end if;
@@ -754,11 +774,13 @@ begin
   end if;
 
   v_date := private.mark_work_date(e.id, p_kind, v_at);
+  if e.date_of_leaving < v_date then raise exception 'Only employees can mark attendance' using errcode = '42501'; end if;
   perform private.hold_attendance(e.id, v_date, v_date);
 
+  -- the outlets of the shift's day: an "out" after midnight belongs to last night
   select x.id, x.radius_m, private.distance_m(p_latitude, p_longitude, x.latitude, x.longitude) as distance into o
-  from public.outlets x where x.id in (select private.work_outlets_on(e.id, v_today))
-  order by 3 nulls last, (x.id = private.work_outlet_on(e.id, v_today)) desc limit 1;
+  from public.outlets x where x.id in (select private.work_outlets_on(e.id, v_date))
+  order by 3 nulls last, (x.id = private.work_outlet_on(e.id, v_date)) desc limit 1;
   v_distance := o.distance;
   v_reason := case
     when p_latitude is null or p_longitude is null or p_accuracy_m is null then 'no_location'
@@ -781,18 +803,23 @@ declare
   v_day  date := (p_at at time zone 'Asia/Kolkata')::date;
   v_date date;
 begin
+  -- Someone at the outlet that day or the evening before; then exactly the day the mark belongs to.
+  if not exists (select 1 from private.work_outlets_on(p_employee_id, v_day) w where w in (select private.role_outlet_ids('{supervisor}'))) then
+    v_day := v_day - 1;
+  end if;
   e := private.employee_for_attendance(p_employee_id, v_day, '{supervisor}');
   if p_kind is null or p_kind not in ('in', 'out') then raise exception 'Choose in or out'; end if;
   if p_at > private.mark_time() then raise exception 'That time hasn''t come yet'; end if;
   if coalesce(trim(p_note), '') = '' then raise exception 'Say why you are marking for them'; end if;
   v_date := private.mark_work_date(e.id, p_kind, p_at);
+  if v_date <> v_day then e := private.employee_for_attendance(p_employee_id, v_date, '{supervisor}'); end if;
   perform private.check_attendance_date(v_date);
   if v_date < e.date_of_joining or v_date > e.date_of_leaving then raise exception '% didn''t work here then', e.full_name; end if;
   perform private.hold_attendance(e.id, v_date, v_date);
   insert into public.attendance_marks (organisation_id, employee_id, outlet_id, work_date, kind, marked_at, source, review_status, recorded_by, note)
   values (e.organisation_id, e.id,
-          (select w from private.work_outlets_on(e.id, v_day) w where w in (select private.role_outlet_ids('{supervisor}'))
-           order by (w = private.work_outlet_on(e.id, v_day)) desc limit 1),
+          (select w from private.work_outlets_on(e.id, v_date) w where w in (select private.role_outlet_ids('{supervisor}'))
+           order by (w = private.work_outlet_on(e.id, v_date)) desc limit 1),
           v_date, p_kind, p_at, 'supervisor', 'ok', (select auth.uid()), trim(p_note));
   perform private.compute_attendance(e.id, v_date, v_date);
 end $$;
@@ -837,7 +864,7 @@ begin
   end if;
   v_payroll := e.organisation_id in (select private.payroll_organisation_ids());
   if not v_payroll and (coalesce(p_status, '') in ('paid_leave', 'unpaid_leave')
-       or (coalesce(p_status, '') not in ('present', 'half_day') and exists (
+       or (p_status = 'absent' and exists (
              select 1 from public.leave_requests l where l.employee_id = e.id and l.status = 'approved' and p_date between l.from_date and l.to_date))
        or exists (select 1 from public.attendance_corrections c where c.employee_id = e.id and c.work_date = p_date
                   and c.status in ('paid_leave', 'unpaid_leave'))) then
@@ -908,7 +935,9 @@ begin
                            and x.id <> o.id and x.status in ('requested', 'approved')) then
     raise exception 'There is a newer request for this day';
   end if;
-  perform private.hold_attendance(o.employee_id, o.work_date, o.work_date);
+  if p_approve or o.status = 'approved' then   -- refusing a waiting request changes no day
+    perform private.hold_attendance(o.employee_id, o.work_date, o.work_date);
+  end if;
   update public.ot_requests set status = case when p_approve then 'approved' else 'rejected' end,
     decided_minutes = case when p_approve then coalesce(p_minutes, minutes) end, decision_note = nullif(trim(p_note), ''),
     decided_by = (select auth.uid()), decided_at = now() where id = p_id;
@@ -988,7 +1017,11 @@ begin
        and x.status in ('requested', 'approved') and x.from_date <= l.to_date and x.to_date >= l.from_date) then
     raise exception 'There is already leave on some of these days';
   end if;
-  perform private.hold_attendance(l.employee_id, l.from_date, l.to_date);
+  -- Refusing a waiting request changes no day. Approving one changes only the days still open.
+  if l.status = 'approved' or (p_approve and not exists (
+       select 1 from generate_series(l.from_date::timestamp, l.to_date::timestamp, interval '1 day') g where not private.attendance_frozen(l.employee_id, g::date))) then
+    perform private.hold_attendance(l.employee_id, l.from_date, l.to_date);
+  end if;
   update public.leave_requests set status = case when p_approve then 'approved' else 'rejected' end, is_paid = case when p_approve then p_paid end,
     decision_note = nullif(trim(p_note), ''), decided_by = (select auth.uid()), decided_at = now() where id = p_id;
   perform private.compute_attendance(l.employee_id, l.from_date, l.to_date);
@@ -1025,55 +1058,75 @@ end $$;
 alter table public.payslip_worked_days add column source text not null default 'manual' check (source in ('start', 'attendance', 'manual'));
 alter table public.payslip_worked_days alter column source set default 'start';
 
--- Unpaid days and approved overtime for a month. No row when the person had no shift in it.
+-- How many days of the month the person worked here, and how many of those without a shift.
+create function private.shift_days(p_employee_id uuid, p_month date)
+returns table (employed integer, without_shift integer)
+language sql stable security definer set search_path = '' as $$
+  select count(*)::integer, count(*) filter (where private.shift_on(e.id, g::date) is null)::integer
+  from public.employees e
+  cross join lateral generate_series(greatest(p_month, e.date_of_joining)::timestamp, least(private.month_end(p_month), e.date_of_leaving)::timestamp, interval '1 day') g
+  where e.id = p_employee_id;
+$$;
+
+create function private.approved_ot_minutes(p_employee_id uuid, p_month date)
+returns integer language sql stable security definer set search_path = '' as $$
+  select coalesce(sum(o.decided_minutes), 0)::integer from public.ot_requests o
+  where o.employee_id = p_employee_id and o.status = 'approved' and o.work_date between p_month and private.month_end(p_month);
+$$;
+
+-- Unpaid days for a month. No row when the person had no shift in it. Coming in for a few hours never costs more than
+-- staying at home: a short day on a day off that is paid anyway loses nothing.
 create function private.attendance_month(p_employee_id uuid, p_month date, p_pay_basis text)
-returns table (lop numeric, ot_minutes integer)
+returns table (lop numeric)
 language sql stable security definer set search_path = '' as $$
   select x.away + coalesce(sum(case
            when a.status in ('absent', 'unpaid_leave') then 1
+           when a.status = 'half_day' and a.on_off_day and (p_pay_basis <> 'daily' or (st.daily_paid_holidays and exists (
+             select 1 from public.holidays h where h.organisation_id = a.organisation_id and h.holiday_date = a.work_date
+             and (h.outlet_id is null or h.outlet_id = a.outlet_id)))) then 0
            when a.status = 'half_day' then 0.5
            when p_pay_basis = 'daily' and a.status = 'weekly_off' then 1
            when p_pay_basis = 'daily' and a.status = 'holiday' and not st.daily_paid_holidays then 1
-           else 0 end), 0),
-         coalesce(sum(a.ot_minutes), 0)::integer
+           else 0 end), 0)
   from public.employees e
   join public.organisation_settings st on st.organisation_id = e.organisation_id
   cross join lateral (select greatest(0, e.date_of_joining - p_month)
          + greatest(0, private.month_end(p_month) - coalesce(e.date_of_leaving, private.month_end(p_month))) as away) x
-  left join public.attendance_days a on a.employee_id = e.id and a.work_date between p_month and private.month_end(p_month)
-    and exists (select 1 from public.employee_schedules s where s.employee_id = e.id and s.effective_from <= a.work_date)
-  where e.id = p_employee_id
-    and exists (select 1 from public.employee_schedules s where s.employee_id = e.id and s.effective_from <= private.month_end(p_month))
+  left join public.attendance_days a on a.employee_id = e.id and a.work_date between p_month and private.month_end(p_month) and a.shift_id is not null
+  where e.id = p_employee_id and exists (select 1 from private.shift_days(p_employee_id, p_month) d where d.employed > d.without_shift)
   group by x.away;
 $$;
 
 create function private.pull_attendance(p_run_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
-  p  record;
-  a  record;
+  p     record;
+  v_lop numeric;
 begin
   for p in select s.id, s.employee_id, s.period_month, c.pay_basis, o.ot_in_payroll,
              coalesce(o.attendance_from <= s.period_month, false) as uses_attendance
            from public.payslips s join public.employee_contracts c on c.id = s.contract_id
            join public.organisation_settings o on o.organisation_id = s.organisation_id
            where s.run_id = p_run_id order by s.employee_id loop
+    v_lop := null;
     if p.uses_attendance then
       perform private.compute_attendance(p.employee_id, p.period_month, private.month_end(p.period_month));
+      select m.lop into v_lop from private.attendance_month(p.employee_id, p.period_month, p.pay_basis) m;
     end if;
-    select * into a from private.attendance_month(p.employee_id, p.period_month, p.pay_basis);
-    if p.uses_attendance and found then
-      update public.payslip_worked_days w set source = 'attendance',
-        days  = case when w.code = 'LOP' then a.lop else w.days end,
-        hours = case when w.code <> 'OT_HOURS' then w.hours when p.ot_in_payroll then round(a.ot_minutes / 60.0, 2) else 0 end
-      where w.payslip_id = p.id and w.code in ('LOP', 'OT_HOURS') and w.source <> 'manual';
-    else   -- attendance was switched off again: back to what the payslip started with
-      update public.payslip_worked_days w set source = 'start', hours = 0,
-        days = case when w.code = 'LOP' then (select greatest(0, e.date_of_joining - p.period_month)
+    if v_lop is not null then
+      update public.payslip_worked_days w set source = 'attendance', days = v_lop
+      where w.payslip_id = p.id and w.code = 'LOP' and w.source <> 'manual';
+    else   -- no shift, or attendance was switched off again: back to what the payslip started with
+      update public.payslip_worked_days w set source = 'start',
+        days = (select greatest(0, e.date_of_joining - p.period_month)
           + greatest(0, private.month_end(p.period_month) - coalesce(e.date_of_leaving, private.month_end(p.period_month)))
-          from public.employees e where e.id = p.employee_id) else 0 end
-      where w.payslip_id = p.id and w.source = 'attendance';
+          from public.employees e where e.id = p.employee_id)
+      where w.payslip_id = p.id and w.code = 'LOP' and w.source = 'attendance';
     end if;
+    -- overtime is approved for people without a shift too
+    update public.payslip_worked_days w set source = case when p.uses_attendance and (p.ot_in_payroll or v_lop is not null) then 'attendance' else 'start' end,
+      hours = case when p.uses_attendance and p.ot_in_payroll then round(private.approved_ot_minutes(p.employee_id, p.period_month) / 60.0, 2) else 0 end
+    where w.payslip_id = p.id and w.code = 'OT_HOURS' and (w.source = 'attendance' or (w.source = 'start' and p.uses_attendance));
   end loop;
 end $$;
 
@@ -1156,6 +1209,10 @@ begin
   select p.id, 'typed', 1 from public.payslips p join public.payslip_worked_days w on w.payslip_id = p.id and w.code = 'LOP' and w.source = 'manual'
     where p.run_id = p_run_id
   union all
+  select p.id, 'part_shift', d.without_shift from public.payslips p cross join lateral private.shift_days(p.employee_id, p.period_month) d
+    where p.run_id = p_run_id and d.without_shift between 1 and d.employed - 1
+      and exists (select 1 from public.payslip_worked_days w where w.payslip_id = p.id and w.code = 'LOP' and w.source = 'attendance')
+  union all
   select p.id, 'no_shift', 1 from public.payslips p join public.payslip_worked_days w on w.payslip_id = p.id and w.code = 'LOP' and w.source = 'start'
     where p.run_id = p_run_id;
 end $$;
@@ -1169,6 +1226,9 @@ begin
   if not found then raise exception 'Payslip not found'; end if;
   perform private.assert_payroll_access(v_ps.organisation_id);
   perform private.check_payroll_run_open(v_ps.run_id);
+  if exists (select 1 from private.shift_days(v_ps.employee_id, v_ps.period_month) d where d.employed = d.without_shift) then
+    raise exception 'This person has no shift this month, so their unpaid days are typed in';
+  end if;
   update public.payslip_worked_days set source = 'attendance' where payslip_id = p_payslip_id and source = 'manual';
 end $$;
 
@@ -1249,10 +1309,10 @@ begin
   return query
   select e.id, e.employee_no, e.full_name, private.home_outlet_on(e.id, least(v_to, e.date_of_leaving)), t.ot, t.extra,
          round(r.rate, 2), round(r.rate * t.ot / 60, 2)
-  from (select a.employee_id, sum(a.ot_minutes)::integer as ot, count(*) filter (where a.on_off_day)::integer as extra
-        from public.attendance_days a where a.organisation_id = p_organisation_id and a.work_date between v_from and v_to
-        group by a.employee_id having sum(a.ot_minutes) > 0 or bool_or(a.on_off_day)) t
-  join public.employees e on e.id = t.employee_id
+  from (select x.id, private.approved_ot_minutes(x.id, v_from) as ot,
+               (select count(*)::integer from public.attendance_days a where a.employee_id = x.id and a.on_off_day and a.work_date between v_from and v_to) as extra
+        from public.employees x where x.organisation_id = p_organisation_id) t
+  join public.employees e on e.id = t.id and (t.ot > 0 or t.extra > 0)
   left join lateral (select c.id, c.structure_id from public.employee_contracts c
                      where c.employee_id = e.id and c.effective_from <= v_to and (c.effective_to is null or c.effective_to >= v_from)
                      order by c.effective_from desc limit 1) c on true
@@ -1289,6 +1349,16 @@ language sql stable set search_path = '' as $$
     from parts x)
   select m.at_outlet, count(*)::integer, sum(m.gross), sum(m.employer_cost), bool_and(m.is_final) from money m group by m.at_outlet;
 $$;
+
+-- The notice someone agreed to said nothing about photos, so they read it again.
+create function private.photos_switched_on()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.employees set attendance_consent_at = null where organisation_id = new.organisation_id and attendance_consent_at is not null;
+  return new;
+end $$;
+create trigger photos_switched_on after update on public.organisation_settings for each row
+  when (new.photo_required and not old.photo_required) execute function private.photos_switched_on();
 
 -- Changing how attendance reaches pay makes payrolls that aren't approved out of date.
 create function private.attendance_settings_changed()
@@ -1359,7 +1429,8 @@ revoke execute on function
   private.close_attendance_day(), private.attendance_moved(), private.attendance_dates_changed(), private.assert_outlet_planning(uuid, uuid),
   private.holiday_changed(uuid, date), private.check_holiday_date(uuid, date), private.mark_work_date(uuid, text, timestamptz),
   private.assert_can_decide(uuid, uuid), private.add_leave(uuid, date, date, text, boolean), private.attendance_month(uuid, date, text),
-  private.pull_attendance(uuid), private.calculate_run(uuid), private.attendance_waiting(uuid), private.approve_run(uuid), private.attendance_settings_changed()
+  private.pull_attendance(uuid), private.calculate_run(uuid), private.attendance_waiting(uuid), private.approve_run(uuid), private.attendance_settings_changed(),
+  private.shift_on(uuid, date), private.shift_days(uuid, date), private.approved_ot_minutes(uuid, date), private.photos_switched_on()
 from authenticated;
 grant execute on function private.role_outlet_ids(text[]), private.attendance_employee_ids() to authenticated;
 

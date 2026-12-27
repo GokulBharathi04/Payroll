@@ -65,6 +65,10 @@ test('tabs by role', () => {
   expect(t(['front_desk'])).toEqual([]);
 });
 
+test('a short day on a day off isn’t unpaid', () => {
+  expect(unpaidDays([day({ status: 'half_day', on_off_day: true }), day({ status: 'half_day' })])).toBe(0.5);
+});
+
 test('a location copied from a map', () => {
   expect(parsePlace(' 11.6643, 78.146 ')).toEqual({ latitude: 11.6643, longitude: 78.146 });
   expect(parsePlace('')).toEqual({ latitude: null, longitude: null });

@@ -11,7 +11,7 @@ import { Button, ErrorNote, Field, Loading, Modal, Notice, PageHeader, Stat, Sta
 
 type Missing = { employee_id: string; full_name: string; outlet_id: string };
 type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'bank_account' | 'ifsc'> };
-type Note = { payslip_id: string; kind: 'marks' | 'overtime' | 'leave' | 'no_out' | 'typed' | 'no_shift'; n: number };
+type Note = { payslip_id: string; kind: 'marks' | 'overtime' | 'leave' | 'no_out' | 'part_shift' | 'typed' | 'no_shift'; n: number };
 type InputDef = { code: string; name: string; hint?: string };
 type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'switched_off' | 'no_parcel_rule' | 'no_chit_rule'; amount: number };
 
@@ -28,6 +28,7 @@ const NOTES: Record<Note['kind'], string> = {
   overtime: 'Overtime requests waiting',
   leave: 'Leave requests waiting',
   no_out: 'Days without an out mark, counted as worked',
+  part_shift: 'Days without a shift, all counted as paid. Check them and type the unpaid days if needed',
   typed: 'Unpaid days typed in or uploaded, not from attendance',
   no_shift: 'No shift, so unpaid days are not from attendance',
 };
@@ -253,7 +254,7 @@ function AttendanceNotes({ rows, slips }: { rows: Note[]; slips: Slip[] }) {
   if (rows.length === 0) return null;
   const waiting = rows.some(r => ['marks', 'overtime', 'leave'].includes(r.kind));
   return (
-    <Notice tone={waiting ? 'warn' : 'info'}>
+    <Notice tone={waiting || rows.some(r => r.kind === 'part_shift') ? 'warn' : 'info'}>
       {waiting && <p className="mb-1.5">Finish what is waiting before you approve. <Link to="/attendance/requests" className="underline">Open requests</Link></p>}
       <ul className="space-y-1.5">
         {(Object.keys(NOTES) as Note['kind'][]).filter(k => rows.some(r => r.kind === k)).map(k => (

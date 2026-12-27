@@ -3,6 +3,7 @@ import { sb, run } from '../lib/supabase';
 import { useAction, useLoad } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtClock, nextMark, REVIEW_REASONS, type Mark, type ReviewReason } from '../lib/attendance';
+import { todayInIndia } from '../lib/format';
 import { currentPosition, openCamera, takePicture, uploadAttendancePhoto } from '../lib/marking';
 import type { EmployeeLink } from '../lib/types';
 import { Button, ErrorNote, Loading, Modal, Notice } from '../components/ui';
@@ -17,11 +18,12 @@ export default function MarkAttendance({ employee }: { employee: EmployeeLink })
   const { data, error, reload } = useLoad(async () => {
     const [me, shifts, settings, marks] = await Promise.all([
       run<{ attendance_consent_at: string | null }>(sb.from('employees').select('attendance_consent_at').eq('id', employee.id).single()),
-      run<{ id: string }[]>(sb.from('employee_schedules').select('id').eq('employee_id', employee.id).limit(1)),
+      run<{ shift_id: string | null }[]>(sb.from('employee_schedules').select('shift_id').eq('employee_id', employee.id)
+        .lte('effective_from', todayInIndia()).order('effective_from', { ascending: false }).limit(1)),
       run<{ photo_required: boolean }>(sb.from('organisation_settings').select('photo_required').eq('organisation_id', org.id).single()),
       run<Mark[]>(sb.from('attendance_marks').select('*').eq('employee_id', employee.id).order('marked_at', { ascending: false }).limit(5)),
     ]);
-    return { agreed: me.attendance_consent_at !== null, hasShift: shifts.length > 0, photo: settings.photo_required, marks };
+    return { agreed: me.attendance_consent_at !== null, hasShift: !!shifts[0]?.shift_id, photo: settings.photo_required, marks };
   }, [employee.id, org.id]);
 
   if (error) return <ErrorNote error={error} />;
@@ -56,7 +58,7 @@ function Consent({ photo, onAgreed }: { photo: boolean; onAgreed: () => Promise<
     <div className="mt-2 text-sm">
       <ErrorNote error={error} />
       <p>When you mark in or out, the app saves the time, where your phone is{photo ? ' and a photo of you' : ''}. It is used only to check attendance.</p>
-      <p className="mt-2">Your location is taken only at that moment, never during the day. Your supervisor and the payroll team can see it.</p>
+      <p className="mt-2">Your location is taken only at that moment, never during the day. Your manager, your supervisor and the payroll team can see the time and place{photo ? '. Your supervisor and the payroll team can see the photo' : ''}.</p>
       <Button className="mt-3" busy={busy} onClick={() => act(async () => { await run(sb.rpc('give_attendance_consent')); await onAgreed(); })}>I agree</Button>
     </div>
   );

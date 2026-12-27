@@ -88,7 +88,7 @@ export const needsAttention = (d: AttendanceDay) =>
   ['weekly_off', 'absent', 'paid_leave', 'unpaid_leave'].includes(d.status) && [5, 6, 0].includes(weekday(d.work_date));
 
 export const unpaidDays = (days: AttendanceDay[]) =>
-  days.reduce((n, d) => n + (d.status === 'absent' || d.status === 'unpaid_leave' ? 1 : d.status === 'half_day' ? 0.5 : 0), 0);
+  days.reduce((n, d) => n + (d.status === 'absent' || d.status === 'unpaid_leave' ? 1 : d.status === 'half_day' && !d.on_off_day ? 0.5 : 0), 0);
 
 // "11.6643, 78.146" as copied from a map. Empty takes the location away.
 export function parsePlace(text: string): { latitude: number | null; longitude: number | null } {

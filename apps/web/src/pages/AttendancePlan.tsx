@@ -93,24 +93,25 @@ function WeekPlan({ shifts }: { shifts: Shift[] }) {
 function ScheduleModal({ person, shifts, onClose, onSaved }: { person: StaffMember; shifts: Shift[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const today = todayInIndia();
   const [shift, setShift] = useState(shifts.some(s => s.id === person.shift_id) ? person.shift_id! : '');
+  const stop = shift === 'none';
   const [off, setOff] = useState(person.usual_off_day === null ? '' : String(person.usual_off_day));
   const [from, setFrom] = useState(person.date_of_joining > today ? person.date_of_joining : today);
   const { busy, error, act } = useAction();
   const save = () => act(async () => {
     if (!shift) throw new Error('Choose a shift');
     if (!from) throw new Error('Give the date it starts');
-    await run(sb.rpc('set_schedule', { p_employee_id: person.employee_id, p_shift_id: shift, p_from: from, p_usual_off_day: off === '' ? null : Number(off) }));
+    await run(sb.rpc('set_schedule', { p_employee_id: person.employee_id, p_shift_id: stop ? null : shift, p_from: from, p_usual_off_day: stop || off === '' ? null : Number(off) }));
     await onSaved();
   });
   return (
     <Modal open title={`Shift for ${person.full_name}`} onClose={onClose}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Save</Button></>}>
       <ErrorNote error={error} />
-      {shifts.length === 0 ? <p className="text-sm">Add a shift for this outlet first.</p> : (
+      {shifts.length === 0 && !person.shift_id ? <p className="text-sm">Add a shift for this outlet first.</p> : (
         <FormGrid cols={2}>
-          <Field label="Shift" className="sm:col-span-2"><Select value={shift} onChange={setShift} placeholder="Choose" options={shifts.map(s => ({ value: s.id, label: shiftLabel(s) }))} /></Field>
-          <Field label="Usual day off"><Select value={off} onChange={setOff} placeholder="Changes every week" options={WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))} /></Field>
-          <Field label="From" hint="Days without a mark from this date count as absent"><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field>
+          <Field label="Shift" className="sm:col-span-2"><Select value={shift} onChange={setShift} placeholder="Choose" options={[...shifts.map(s => ({ value: s.id, label: shiftLabel(s) })), ...(person.shift_id ? [{ value: 'none', label: 'No shift, stop tracking' }] : [])]} /></Field>
+          {!stop && <Field label="Usual day off"><Select value={off} onChange={setOff} placeholder="Changes every week" options={WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))} /></Field>}
+          <Field label="From" hint={stop ? 'From this date their unpaid days are typed in' : 'Days without a mark from this date count as absent'}><input className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field>
         </FormGrid>
       )}
     </Modal>

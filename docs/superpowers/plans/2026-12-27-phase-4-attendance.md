@@ -30,6 +30,7 @@
 9. Split shifts: worked time is the sum of in-to-out pairs; the shift's break comes off only when there is one pair.
 10. A shift's times can't change once days use it; a new shift is made instead, so past days keep their meaning.
 11. Outlet devices with a PIN, and deleting old photos, need the Edge Function, so they come in a second PR of this phase. The Android app's location and camera permissions come with phase 5; until then staff mark in the phone's browser.
+12. After the review: a short day on a paid day off costs nothing; days before a first shift stay paid and are pointed out; approved overtime counts without a shift; an empty shift stops tracking; a waiting request can always be refused, and leave reaching into an approved month changes only the open days; only payroll changes holidays up to today; only the home outlet sets a shift.
 
 ## Review Focus
 
@@ -50,8 +51,8 @@
 - `save_shift(p_id, p_organisation_id, p_outlet_id, p_name, p_start, p_end, p_break_minutes, p_grace_minutes, p_half_day_minutes, p_is_active) returns uuid`, `set_schedule(p_employee_id, p_shift_id, p_from, p_usual_off_day)`, `set_week_off(p_employee_id, p_week, p_off_date)`, `save_holiday(p_organisation_id, p_outlet_id, p_date, p_name)`, `delete_holiday(p_id)`
 - `attendance_staff(p_organisation_id, p_from, p_to)`; `private.compute_attendance(p_employee_id, p_from, p_to)`
 
-- [ ] Tests: each role reads and writes only its outlets; another organisation sees nothing; day results for present, late, half day, split shift, night shift, planned, usual and unplanned weekly off, holiday, joining mid-week.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: each role reads and writes only its outlets; another organisation sees nothing; day results for present, late, half day, split shift, night shift, planned, usual and unplanned weekly off, holiday, joining mid-week.
+- [x] Fail, implement, pass, commit.
 
 ### Task 2: Marking, reviewing and correcting
 
@@ -59,8 +60,8 @@
 
 **Interfaces (produces):** `give_attendance_consent()`, `mark_attendance(p_kind, p_latitude, p_longitude, p_accuracy_m, p_photo_path) returns table(outlet_id, marked_at, review_status, review_reason)`, `supervisor_mark_attendance(p_employee_id, p_kind, p_at, p_note)`, `review_mark(p_mark_id, p_approve, p_reason)`, `correct_attendance_day(p_employee_id, p_date, p_status, p_first_in, p_last_out, p_reason)`; bucket `attendance-photos` at `<organisation_id>/<employee_id>/<yyyy-mm>/<uuid>.jpg`
 
-- [ ] Tests: consent and photo needed; inside, outside and weak location; a photo can't be used twice; second "in" refused; own marks and days refused; corrections logged; dates refused with PR001 and PR002.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: consent and photo needed; inside, outside and weak location; a photo can't be used twice; second "in" refused; own marks and days refused; corrections logged; dates refused with PR001 and PR002.
+- [x] Fail, implement, pass, commit.
 
 ### Task 3: Overtime and leave
 
@@ -68,8 +69,8 @@
 
 **Interfaces (produces):** `request_ot(p_employee_id, p_date, p_minutes, p_reason)`, `decide_ot(p_id, p_approve, p_minutes, p_note)`, `cancel_ot(p_id)`, `request_leave(p_from, p_to, p_reason)`, `record_leave(p_employee_id, p_from, p_to, p_paid, p_reason)`, `decide_leave(p_id, p_approve, p_paid, p_note)`, `cancel_leave(p_id)`
 
-- [ ] Tests: who can request and decide; overlap refused; paid and unpaid leave reach the day; only approved minutes count.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: who can request and decide; overlap refused; paid and unpaid leave reach the day; only approved minutes count.
+- [x] Fail, implement, pass, commit.
 
 ### Task 4: Into payroll
 
@@ -77,15 +78,15 @@
 
 **Interfaces (produces):** `payslip_worked_days.source ('start' | 'attendance' | 'manual')`, `private.attendance_month(p_employee_id, p_month, p_pay_basis)`, wrappers for `calculate_payroll_run` and `approve_payroll_run`, `use_attendance(p_payslip_id)`, `payroll_attendance_notes(p_run_id)`, `overtime_report(p_organisation_id, p_month)`, `labour_cost_by_outlet` split by days worked
 
-- [ ] Tests: unpaid days for monthly and daily pay; typed values win until `use_attendance`; a change sends the payroll to draft; approval refused early or with items waiting; frozen after approval; labour cost adds up to the payslips' total.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: unpaid days for monthly and daily pay; typed values win until `use_attendance`; a change sends the payroll to draft; approval refused early or with items waiting; frozen after approval; labour cost adds up to the payslips' total.
+- [x] Fail, implement, pass, commit.
 
 ### Task 5: Screens
 
 **Files:** Create `lib/attendance.ts` (+ test), `lib/marking.ts`, `pages/MarkAttendance.tsx`, `pages/MyAttendance.tsx`, `pages/Attendance.tsx`, `pages/AttendancePlan.tsx`, `pages/AttendanceRequests.tsx`, `pages/AttendanceSettings.tsx`; modify `App.tsx`, `lib/{employee,types,deductions}.ts`, `pages/{Home,Settings,Run,Overview}.tsx`
 
-- [ ] vitest for the helpers, fail, implement, pass. Build, then a browser walk as owner, manager, supervisor and employee.
+- [x] vitest for the helpers, fail, implement, pass. Build, then a browser walk as owner, manager, supervisor and employee.
 
 ### Task 6: Review and pull request
 
-- [ ] Update `CLAUDE.md` and `README.md`, run every test, one review of the whole branch, fix, open the PR into `dev`.
+- [x] Update `CLAUDE.md` and `README.md`, run every test, one review of the whole branch, fix, open the PR into `dev`.

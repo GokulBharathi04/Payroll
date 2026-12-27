@@ -120,8 +120,12 @@ select pg_temp.worked('suresh', '2027-02-11');
 select is(pg_temp.day('suresh', '2027-02-11') || ',' || pg_temp.day('suresh', '2027-02-08'), 'present+off,absent', 'working on it is noted, and no other day becomes the off');
 select throws_ok($$ select public.set_week_off(pg_temp.v('suresh'), '2027-02-10', '2027-02-15') $$, 'P0001', 'Choose a day in this week', 'the off is in its week');
 select is(pg_temp.day('suresh', '2027-02-15'), 'weekly_off', 'before the holiday');
+select throws_ok($$ select public.save_holiday(pg_temp.v('org'), pg_temp.v('main'), '2027-02-15', 'Temple festival') $$, '42501', null, 'a supervisor can''t turn a day gone by into a holiday');
+select lives_ok($$ select public.save_holiday(pg_temp.v('org'), pg_temp.v('main'), '2027-03-20', 'Fair') $$, 'only days to come');
+select pg_temp.sign_in(1);
 select set_config('test.holiday', public.save_holiday(pg_temp.v('org'), pg_temp.v('main'), '2027-02-15', 'Temple festival')::text, true);
 select is(pg_temp.day('suresh', '2027-02-15') || ',' || pg_temp.day('suresh', '2027-02-16'), 'holiday,weekly_off', 'a holiday isn''t the weekly off');
+select pg_temp.sign_in(3);
 select throws_ok($$ select public.save_holiday(pg_temp.v('org'), null, '2027-02-16', 'Everywhere') $$, '42501', null, 'a supervisor''s holidays are for their outlets');
 select pg_temp.sign_in(7);
 select throws_ok($$ select public.delete_holiday(pg_temp.v('holiday')) $$, '42501', null, 'and only theirs to delete');
@@ -284,6 +288,9 @@ select is(pg_temp.day('suresh', '2027-02-24'), 'unpaid_leave', 'it can be change
 select pg_temp.sign_in(3);
 select throws_ok($$ select public.correct_attendance_day(pg_temp.v('suresh'), '2027-02-24', 'absent', null, null, 'No') $$, '42501', null, 'a supervisor can''t undo approved leave');
 select lives_ok($$ select public.correct_attendance_day(pg_temp.v('suresh'), '2027-02-24', 'present', null, null, 'Came to work') $$, 'but can say they came');
+select lives_ok($$ select public.correct_attendance_day(pg_temp.v('suresh'), '2027-02-24', null, null, null, 'Wrong day') $$, 'and take that back');
+select is(pg_temp.day('suresh', '2027-02-24'), 'unpaid_leave', 'which brings the leave back');
+select public.correct_attendance_day(pg_temp.v('suresh'), '2027-02-24', 'present', null, null, 'Came to work');
 select throws_ok($$ select public.record_leave(pg_temp.v('deepa'), '2027-02-01', '2027-02-01', true, 'x') $$, '42501', null, 'or record leave');
 select pg_temp.sign_in(6);
 select throws_ok($$ select public.cancel_leave(pg_temp.v('leave')) $$, 'P0001', null, 'approved leave isn''t cancelled by the employee');
@@ -433,5 +440,142 @@ select is((select count(*)::int from public.payslips where employee_id <> pg_tem
 reset role;
 select is((select count(*)::int from information_schema.role_routine_grants where grantee = 'anon' and routine_schema in ('public', 'private')
   and routine_name ~ 'attendance|leave|_ot$|shift|holiday|week_off|mark'), 0, 'anon can run none of it');
+-- ---------------------------------------------------------------------------
+-- What the review of this phase found. March 2027 on, with a fresh payroll.
+-- ---------------------------------------------------------------------------
+create function pg_temp.days(r text, e text, c text) returns numeric language sql as $$
+  select case when c = 'LOP' then w.days else w.hours end from public.payslip_worked_days w join public.payslips p on p.id = w.payslip_id
+  where p.run_id = pg_temp.v(r) and p.employee_id = pg_temp.v(e) and w.code = c $$;
+select set_config('test.vinod', (select id::text from public.employees where full_name = 'Vinod Thomas' and organisation_id = pg_temp.v('org')), true);     -- beach
+select set_config('test.anitha', (select id::text from public.employees where full_name = 'Anitha Menon' and organisation_id = pg_temp.v('org')), true);    -- main, monthly
+select pg_temp.now_is('2027-03-10 12:00');
+select pg_temp.sign_in(1);
+set local role authenticated;
+select set_config('test.mar', public.create_payroll_run(pg_temp.v('org'), null, '2027-03-01')::text, true);
+update public.organisation_settings set daily_paid_holidays = true, ot_in_payroll = true where organisation_id = pg_temp.v('org');
+
+-- a short day on a day off costs nothing
+select public.set_schedule(pg_temp.v('anitha'), pg_temp.v('day'), '2027-03-01', 1);
+select public.calculate_payroll_run(pg_temp.v('mar'));
+select set_config('test.lop', pg_temp.days('mar', 'anitha', 'LOP')::text, true);
+select pg_temp.worked('anitha', '2027-03-08', '09:00', '12:00');
+select is(pg_temp.day('anitha', '2027-03-08'), 'half_day+off', 'a few hours on the weekly off');
+select public.calculate_payroll_run(pg_temp.v('mar'));
+select is(pg_temp.days('mar', 'anitha', 'LOP'), current_setting('test.lop')::numeric, 'monthly pay isn''t cut for it');
+select set_config('test.lop', pg_temp.days('mar', 'manoj', 'LOP')::text, true);
+select pg_temp.worked('manoj', '2027-03-07', '09:00', '12:00');
+select public.calculate_payroll_run(pg_temp.v('mar'));
+select is(pg_temp.days('mar', 'manoj', 'LOP'), current_setting('test.lop')::numeric - 0.5, 'daily pay gains half a day for a short day on the off');
+select public.save_holiday(pg_temp.v('org'), null, '2027-03-04', 'Founders day');
+select public.calculate_payroll_run(pg_temp.v('mar'));
+select set_config('test.lop', pg_temp.days('mar', 'manoj', 'LOP')::text, true);
+select pg_temp.worked('manoj', '2027-03-04', '09:00', '12:00');
+select public.calculate_payroll_run(pg_temp.v('mar'));
+select is(pg_temp.days('mar', 'manoj', 'LOP'), current_setting('test.lop')::numeric, 'and doesn''t lose a paid holiday by coming in');
+
+-- a first shift in the middle of the month
+select is((select count(*)::int from public.payroll_attendance_notes(pg_temp.v('mar')) where kind = 'part_shift'), 0, 'nobody has a shift for part of the month');
+select public.set_schedule(pg_temp.v('vinod'), pg_temp.v('night'), '2027-03-06', null);
+select public.calculate_payroll_run(pg_temp.v('mar'));
+select results_eq($$ select n from public.payroll_attendance_notes(pg_temp.v('mar')) p join public.payslips s on s.id = p.payslip_id
+  where p.kind = 'part_shift' and s.employee_id = pg_temp.v('vinod') $$, $$ values (5) $$, 'the days before a first shift are pointed out');
+
+-- overtime without a shift
+select set_config('test.fathima', (select id::text from public.employees where full_name = 'Fathima Rahman' and organisation_id = pg_temp.v('org')), true);
+select public.decide_ot(public.request_ot(pg_temp.v('fathima'), '2027-03-02', 120, 'Stock count'), true, null, null);
+select is((select count(*)::int from public.attendance_days where employee_id = pg_temp.v('fathima')), 0, 'overtime doesn''t make someone without a shift absent');
+select public.calculate_payroll_run(pg_temp.v('mar'));
+select is(pg_temp.days('mar', 'fathima', 'OT_HOURS'), 2.00, 'and it reaches their payslip');
+select set_config('test.wait', public.request_ot(pg_temp.v('fathima'), '2027-03-03', 60, 'More stock')::text, true);
+select is((select count(*)::int from public.payroll_attendance_notes(pg_temp.v('mar')) where kind = 'overtime'), 1, 'waiting overtime holds up their payroll too');
+select public.cancel_ot(pg_temp.v('wait'));
+select is(pg_temp.days('mar', 'fathima', 'LOP'), 0::numeric, 'while unpaid days stay typed in');
+select is((select ot_minutes from public.overtime_report(pg_temp.v('org'), '2027-03-01') where employee_id = pg_temp.v('fathima')), 120, 'and the report');
+select public.save_payslip_entries((select id from public.payslips where run_id = pg_temp.v('mar') and employee_id = pg_temp.v('fathima')), 4, 2, '{}');
+select throws_ok($$ select public.use_attendance((select id from public.payslips where run_id = pg_temp.v('mar') and employee_id = pg_temp.v('fathima'))) $$,
+  'P0001', 'This person has no shift this month, so their unpaid days are typed in', 'typed days aren''t dropped for someone attendance knows nothing about');
+
+-- a shift given by mistake
+select is((select count(*) > 0 from public.attendance_days where employee_id = pg_temp.v('vinod')), true, 'vinod is tracked');
+select lives_ok($$ select public.set_schedule(pg_temp.v('vinod'), null, '2027-03-08', 3) $$, 'tracking can be stopped from a date');
+select is((select max(work_date) from public.attendance_days where employee_id = pg_temp.v('vinod')), '2027-03-07'::date, 'and later days are gone');
+select is((select shift_id is null and usual_off_day is null from public.attendance_staff(pg_temp.v('org'), '2027-03-10', '2027-03-10') where employee_id = pg_temp.v('vinod')), true, 'they have no shift');
+select public.set_schedule(pg_temp.v('vinod'), null, '2027-03-06', null);
+select is((select count(*)::int from public.attendance_days where employee_id = pg_temp.v('vinod')), 0, 'or from the day it was given');
+select public.calculate_payroll_run(pg_temp.v('mar'));
+select is((select w.source from public.payslip_worked_days w join public.payslips p on p.id = w.payslip_id where p.run_id = pg_temp.v('mar') and p.employee_id = pg_temp.v('vinod') and w.code = 'LOP'),
+  'start', 'then their unpaid days are typed in again');
+
+-- leave that crosses into an approved payroll (February is approved above)
+reset role;
+insert into public.leave_requests (organisation_id, employee_id, outlet_id, from_date, to_date, reason, requested_by)
+  values (pg_temp.v('org'), pg_temp.v('anitha'), pg_temp.v('main'), '2027-02-26', '2027-03-03', 'Fever', null);
+select set_config('test.cross', (select id::text from public.leave_requests where employee_id = pg_temp.v('anitha')), true);
+set local role authenticated;
+select lives_ok($$ select public.decide_leave(pg_temp.v('cross'), true, true, null) $$, 'leave that began in an approved month can be approved');
+select is(pg_temp.day('anitha', '2027-03-02') || ',' || (select count(*) from public.attendance_days where employee_id = pg_temp.v('anitha') and work_date < '2027-03-01'), 'paid_leave,0', 'for the days still open');
+select throws_ok($$ select public.decide_leave(pg_temp.v('cross'), false, null, 'No') $$, 'P0001', null, 'taking it back would change the approved month');
+reset role;
+update public.leave_requests set status = 'requested', is_paid = null where id = pg_temp.v('cross');
+insert into public.ot_requests (organisation_id, employee_id, outlet_id, work_date, minutes, reason) values (pg_temp.v('org'), pg_temp.v('anitha'), pg_temp.v('main'), '2027-02-26', 60, 'Old');
+set local role authenticated;
+select lives_ok($$ select public.decide_leave(pg_temp.v('cross'), false, null, 'No') $$, 'a waiting request can always be refused');
+select throws_ok($$ select public.decide_ot((select id from public.ot_requests where reason = 'Old'), true, null, null) $$, 'P0001', null, 'overtime for an approved month can''t be approved');
+reset role;
+insert into public.leave_requests (organisation_id, employee_id, outlet_id, from_date, to_date, reason) values (pg_temp.v('org'), pg_temp.v('vinod'), pg_temp.v('beach'), '2027-02-09', '2027-02-10', 'All in February');
+set local role authenticated;
+select throws_ok($$ select public.decide_leave((select id from public.leave_requests where reason = 'All in February'), true, false, null) $$, 'P0001', null, 'nor leave only in one');
+select lives_ok($$ select public.decide_leave((select id from public.leave_requests where reason = 'All in February'), false, null, 'Late') $$, 'though that can be refused');
+select lives_ok($$ select public.decide_ot((select id from public.ot_requests where reason = 'Old'), false, null, 'Late') $$, 'but it can be refused');
+
+-- a night shift while helping at the other outlet: the "out" after midnight belongs there too
+select public.set_schedule(pg_temp.v('suresh'), pg_temp.v('night'), '2027-03-09', null);
+select public.reassign_employee(pg_temp.v('suresh'), pg_temp.v('beach'), '2027-03-11', '2027-03-11', 'Party');
+reset role;
+update public.outlets set latitude = 9.9312, longitude = 76.2673 where id = pg_temp.v('main');
+update public.outlets set latitude = 9.9812, longitude = 76.2673 where id = pg_temp.v('beach');
+delete from public.attendance_marks where employee_id = pg_temp.v('suresh') and work_date >= '2027-03-01';
+insert into storage.objects (bucket_id, name) select 'attendance-photos', pg_temp.photo(n) from generate_series(7, 9) n;
+set local role authenticated;
+select pg_temp.sign_in(6);
+select pg_temp.now_is('2027-03-11 18:00');
+select public.mark_attendance('in', 9.9812, 76.2673, 10, pg_temp.photo(7));
+select pg_temp.now_is('2027-03-12 02:05');
+select results_eq($$ select outlet_id, review_status from public.mark_attendance('out', 9.9812, 76.2673, 10, pg_temp.photo(8)) $$, $$ values (pg_temp.v('beach'), 'ok') $$, 'an "out" after midnight is at the outlet of the shift');
+reset role;
+delete from public.attendance_marks where employee_id = pg_temp.v('suresh') and kind = 'out' and work_date = '2027-03-11';
+set local role authenticated;
+select pg_temp.sign_in(7);
+select lives_ok($$ select pg_temp.mark('suresh', 'out', '2027-03-12 02:00') $$, 'and that outlet''s supervisor can mark it');
+select is((select outlet_id from public.attendance_marks where employee_id = pg_temp.v('suresh') and kind = 'out' and work_date = '2027-03-11'), pg_temp.v('beach'), 'at their outlet');
+select throws_ok($$ select pg_temp.mark('suresh', 'in', '2027-03-12 02:03') $$, '42501', null, 'not a new day somewhere else');
+-- and a supervisor changes the shift only of people whose home is their outlet
+select throws_ok($$ select public.set_schedule(pg_temp.v('suresh'), pg_temp.v('night'), '2027-03-11', null) $$, '42501', null, 'a helper keeps their own shift');
+
+-- a review long after the month, while its payroll is still open
+select pg_temp.sign_in(1);
+select pg_temp.now_is('2027-03-12 12:00');
+select set_config('test.absent', pg_temp.day('anitha', '2027-03-05'), true);
+select is(current_setting('test.absent'), 'absent', 'absent for now');
+reset role;
+insert into public.attendance_marks (organisation_id, employee_id, outlet_id, work_date, kind, marked_at, source, review_status, review_reason)
+  values (pg_temp.v('org'), pg_temp.v('anitha'), pg_temp.v('main'), '2027-03-05', 'in', '2027-03-05 09:00+05:30', 'web', 'needs_review', 'no_location');
+set local role authenticated;
+select is((select count(*)::int from public.payroll_attendance_notes(pg_temp.v('mar')) p join public.payslips s on s.id = p.payslip_id where p.kind = 'marks' and s.employee_id = pg_temp.v('anitha')), 1, 'a waiting mark holds up the payroll');
+select pg_temp.now_is('2027-05-02 12:00');
+select public.review_mark((select id from public.attendance_marks where employee_id = pg_temp.v('anitha') and work_date = '2027-03-05'), true, null);
+select is(pg_temp.day('anitha', '2027-03-05'), 'present+no_out', 'a late review still counts');
+select pg_temp.now_is('2027-03-12 12:00');
+
+-- the notice is read again when photos are switched on
+reset role;
+select is((select attendance_consent_at is not null from public.employees where id = pg_temp.v('suresh')), true, 'suresh has agreed');
+select pg_temp.sign_in(1);
+set local role authenticated;
+update public.organisation_settings set photo_required = false where organisation_id = pg_temp.v('org');
+select is((select attendance_consent_at is not null from public.employees where id = pg_temp.v('suresh')), true, 'and still has without photos');
+update public.organisation_settings set photo_required = true where organisation_id = pg_temp.v('org');
+select is((select attendance_consent_at from public.employees where id = pg_temp.v('suresh')), null, 'switching photos on asks again');
+
 select * from finish();
 rollback;

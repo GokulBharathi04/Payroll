@@ -42,6 +42,7 @@ export default function MyAttendance({ employee }: { employee: EmployeeLink }) {
               { label: 'Outlet', render: d => outletName(outlets, d.outlet_id) },
             ]} />
         )}
+        <p className="mt-2 text-xs text-muted">Daily-wage staff are also not paid for weekly offs.</p>
       </Section>
       <Leave employee={employee} />
     </>

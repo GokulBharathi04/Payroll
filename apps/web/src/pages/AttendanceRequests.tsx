@@ -74,7 +74,7 @@ export default function AttendanceRequests() {
             { label: 'Status', render: l => <><RequestStatus status={l.status} />{l.status === 'approved' && <span className="ml-2 text-xs text-muted">{l.is_paid ? 'Paid' : 'Unpaid'}</span>}
               {l.decision_note && <div className="mt-1 text-xs text-muted">{l.decision_note}</div>}</> },
             { label: '', className: 'text-right whitespace-nowrap', render: l => payroll && !isMe(l.employee_id) && l.status !== 'cancelled' && <>
-              {l.status === 'approved' && <Button size="sm" variant="ghost" busy={busy} onClick={() => cancel('cancel_leave', l.id)}>Cancel</Button>}
+              {(l.status === 'requested' || l.status === 'approved') && <Button size="sm" variant="ghost" busy={busy} onClick={() => cancel('cancel_leave', l.id)}>Cancel</Button>}
               <Button size="sm" variant={l.status === 'requested' ? 'primary' : 'ghost'} onClick={() => setLeave(l)}>{l.status === 'requested' ? 'Decide' : 'Change'}</Button>
             </> },
           ]} />
@@ -164,6 +164,7 @@ function DecideLeaveModal({ request: l, name, onClose, onSaved }: ModalProps & {
         <Field label="Paid or unpaid"><Select value={paid} onChange={setPaid} placeholder="Choose" options={PAID} /></Field>
         <Field label="Note (optional)"><input className="input" value={note} onChange={e => setNote(e.target.value)} /></Field>
       </FormGrid>
+      <p className="mt-3 text-xs text-muted">Days in a payroll that is already approved don’t change. Correct those as arrears.</p>
     </Modal>
   );
 }

@@ -352,7 +352,7 @@ function OvertimeReport() {
     <Section title={`Overtime in ${fmtMonth(month)}`} subtitle="Approved overtime, and days worked on a weekly off or holiday"
       actions={<><MonthPicker value={month} onChange={setMonth} /><Button variant="secondary" disabled={!data?.rows.length} onClick={save}>Download CSV</Button></>}>
       <ErrorNote error={error} />
-      {data && <Notice>{data.onPayslips ? 'This overtime also goes on the payslips.' : 'This overtime isn’t on the payslips. Pay it separately.'} Days worked on a day off are listed, not paid.</Notice>}
+      {data && <Notice>{data.onPayslips ? 'Approved overtime also goes on the payslips, unless other hours were typed in there.' : 'This overtime isn’t on the payslips. Pay it separately.'} Days worked on a day off are listed, not paid.</Notice>}
       {!data ? !error && <Loading /> : (
         <DataTable rows={data.rows} rowKey={r => r.employee_id} empty="No overtime this month"
           columns={[
