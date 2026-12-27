@@ -37,7 +37,7 @@
 
 ### Task 1: Database
 
-**Files:** Create `supabase/migrations/20261227160000_outlet_phones.sql`; Test `supabase/tests/database/outlet_phones.test.sql`
+**Files:** Create `supabase/migrations/20261227163553_outlet_phones.sql`; Test `supabase/tests/database/outlet_phones.test.sql`
 
 **Interfaces (produces):** `set_attendance_pin(p_employee_id) returns text`, `set_my_attendance_pin(p_pin)`, `attendance_pin_status(p_organisation_id) returns table(employee_id, set_at, locked_until)`, `device_person(p_employee_no, p_pin) returns table(problem, employee_id, full_name, next_kind, last_in_at, agreed, photo_required)`, `device_agree(p_employee_no, p_pin) returns text`, `device_mark_attendance(p_employee_no, p_pin, p_kind, p_latitude, p_longitude, p_accuracy_m, p_photo_path) returns table(problem, marked_at, review_status, review_reason)`; service role only: `admin_device_username`, `admin_add_device_login`, `admin_old_photos(p_token, p_limit)`, `admin_photos_deleted(p_token, p_names)`
 
@@ -64,7 +64,7 @@
 A tucked-away button, the warning "This would close the current chit group. Do you want to proceed?", then the owner's
 approval. Only the owner approves. The owner closing one also goes through two steps.
 
-**Files:** Create `supabase/migrations/20261227170000_chit_closing.sql`, `supabase/tests/database/chit_closing.test.sql`, `apps/web/src/pages/ChitClosing.tsx`; Modify `ChitGroup.tsx`, `Chits.tsx`, `Overview.tsx`, `ui.tsx`, `lib/chits.ts`
+**Files:** Create `supabase/migrations/20261227163621_chit_closing.sql`, `supabase/tests/database/chit_closing.test.sql`, `apps/web/src/pages/ChitClosing.tsx`; Modify `ChitGroup.tsx`, `Chits.tsx`, `Overview.tsx`, `ui.tsx`, `lib/chits.ts`
 
 Decided here: a group still has to be finished (every chit given, every EMI paid) to be asked for or closed; the owner's
 two steps are the same with or without a request; approving checks everything again.
