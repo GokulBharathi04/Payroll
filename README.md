@@ -25,7 +25,7 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 |---|---|
 | `supabase/migrations/` | Database schema, rules engine and sample data |
 | `supabase/tests/database/` | pgTAP tests |
-| `supabase/functions/` | Edge Functions (`manage-users` creates and resets logins) |
+| `supabase/functions/` | Edge Functions (`manage-users` creates and resets logins, `clean-up-photos` deletes old attendance photos) |
 | `apps/web/` | The web app |
 
 ## How a payroll works
@@ -47,6 +47,7 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 - Deductions stop at half of the month's wages. What doesn't fit is carried to the next month, and the payslip says so.
 - The front desk (and the owner and payroll) enter parcel bills and run chits: tickets, EMIs, receipts and who has taken
   the chit. An EMI can come off an employee's salary or be paid at the desk.
+- When a chit is finished, the front desk asks to close it from the "⋯" menu on its page. The owner approves or declines.
 - A manager sees the staff at their outlets, without pay, and can add new ones.
 - Everyone has a job role from Settings > Job roles. Transfers and days at another outlet are on the employee's page, and
   the overview shows labour cost by outlet.
@@ -61,6 +62,13 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 4. Managers request overtime and employees request leave. The owner or payroll decides, and marks leave paid or unpaid.
 5. Calculating the payroll takes unpaid days from attendance. Overtime is paid separately from the overtime report, or on the
    payslip if the owner turns that on.
+
+Staff without a phone mark on one kept at the outlet. The owner adds it in Settings > Team > Add outlet phone and signs it in
+once. Give each person a 4-digit PIN in Attendance > PINs; they type their employee number and PIN on that phone.
+
+Photos are deleted after 90 days, or the days set in Settings > Attendance. This needs a one-time setup in each Supabase
+project: deploy `clean-up-photos` without JWT checks, then run
+`insert into private.app_settings values ('functions_url', 'https://<project ref>.supabase.co/functions/v1');`
 
 For now marking works in the browser; the Android app asks for the camera and location from its next version.
 

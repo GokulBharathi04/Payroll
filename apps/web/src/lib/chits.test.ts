@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { chitMonth, monthNoOf, parseSchedule, readSheet } from './chits';
+import { chitMonth, latestCloseRequest, monthNoOf, parseSchedule, readSheet } from './chits';
 
 test('a schedule pasted from a sheet', () => {
   expect(parseSchedule('₹1,55,000\n1,58,000.00\n\n 161000 ')).toEqual([155000, 158000, 161000]);
@@ -41,4 +41,12 @@ test('mistakes say which row', () => {
   expect(() => readSheet([['Ticket', 'Name', 'Phone', 'Paid'], ['1', 'A', '1', 'two']], '2026-01-01')).toThrow('Row 2: instalments paid must be a whole number');
   expect(() => readSheet([['Ticket', 'Name', 'Phone', 'Chit month'], ['1', 'A', '1', 'soon']], '2026-01-01')).toThrow('Row 2: chit month “soon” isn’t a month');
   expect(() => readSheet([['Ticket', 'Name', 'Phone', 'Method'], ['1', 'A', '1', 'cheque']], '2026-01-01')).toThrow('Row 2: method must be salary or desk');
+});
+
+test('the latest request to close a group', () => {
+  const r = (status: 'waiting' | 'approved' | 'declined' | 'cancelled', requested_at: string) =>
+    ({ id: status, group_id: 'g', status, requested_by: 'u', requested_by_name: 'U', requested_at, decided_at: null, note: null });
+  expect(latestCloseRequest(null)).toBeNull();
+  expect(latestCloseRequest([r('declined', '2026-12-01'), r('waiting', '2026-12-02')])?.status).toBe('waiting');
+  expect(latestCloseRequest([r('declined', '2026-12-01'), r('cancelled', '2026-12-02')])).toBeNull();
 });

@@ -7,6 +7,7 @@ import { downloadCsv, fmtMonth } from '../lib/payroll';
 import { chitMonth, monthNoOf, type BalanceRow, type ChitGroup, type ComparisonRow, type FollowUpRow, type GroupMonth, type Person } from '../lib/chits';
 import { Badge, Button, DataTable, ErrorNote, Field, Loading, PageHeader, Select, Stat, Tabs, Toolbar, useToast } from '../components/ui';
 import { GroupModal, GroupStatus } from './Chits';
+import { useChitClosing } from './ChitClosing';
 import ChitSetup from './ChitSetup';
 import { DrawModal, TicketModal } from './ChitActions';
 
@@ -23,6 +24,7 @@ export default function ChitGroupPage({ id }: { id: string }) {
     ]);
     return { group, people };
   }, [id, org.id]);
+  const closing = useChitClosing(data?.group, reload);
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
   const g = data.group;
@@ -30,8 +32,10 @@ export default function ChitGroupPage({ id }: { id: string }) {
     <>
       <PageHeader back={{ to: '/chits', label: 'Chits' }} title={<span className="flex items-center gap-2">{g.name} <GroupStatus status={g.status} /></span>}
         subtitle={`${fmtMoney(g.chit_value)} · ${g.tickets} tickets · ${fmtMoney(g.emi)} a month for ${g.months} months from ${fmtMonth(g.start_month)}`}
-        actions={<Button variant="secondary" onClick={() => setEditing(true)}>Edit details</Button>} />
+        actions={<><Button variant="secondary" onClick={() => setEditing(true)}>Edit details</Button>{closing.menu}</>} />
+      {closing.notice}
       {g.status === 'planned' ? <ChitSetup group={g} people={data.people} onChanged={reload} /> : <Running group={g} people={data.people} onClosed={reload} />}
+      {closing.dialogs}
       {editing && <GroupModal group={g} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await reload(); toast('Saved'); }} />}
     </>
   );

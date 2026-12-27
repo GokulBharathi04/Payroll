@@ -41,25 +41,38 @@
 
 **Interfaces (produces):** `set_attendance_pin(p_employee_id) returns text`, `set_my_attendance_pin(p_pin)`, `attendance_pin_status(p_organisation_id) returns table(employee_id, set_at, locked_until)`, `device_person(p_employee_no, p_pin) returns table(problem, employee_id, full_name, next_kind, last_in_at, agreed, photo_required)`, `device_agree(p_employee_no, p_pin) returns text`, `device_mark_attendance(p_employee_no, p_pin, p_kind, p_latitude, p_longitude, p_accuracy_m, p_photo_path) returns table(problem, marked_at, review_status, review_reason)`; service role only: `admin_device_username`, `admin_add_device_login`, `admin_old_photos(p_token, p_limit)`, `admin_photos_deleted(p_token, p_names)`
 
-- [ ] Write the failing tests, see them fail
-- [ ] Write the migration, see them pass, run the other database tests
+- [x] Write the failing tests, see them fail
+- [x] Write the migration, see them pass, run the other database tests
 
 ### Task 2: Edge Functions
 
 **Files:** Modify `supabase/functions/manage-users/handler.ts`; Create `supabase/functions/clean-up-photos/{index,handler,handler.test}.ts`, `deno.json`; Modify `.github/workflows/functions-check.yml`
 
-- [ ] `create_device_login` with `organisation_id`, `outlet_id` answers `{ login, temporary_password }`; the new user is deleted when linking fails
-- [ ] `clean-up-photos`: refuses a wrong token, deletes in batches, stops when a batch fails or deletes nothing
+- [x] `create_device_login` with `organisation_id`, `outlet_id` answers `{ login, temporary_password }`; the new user is deleted when linking fails
+- [x] `clean-up-photos`: refuses a wrong token, deletes in batches, stops when a batch fails or deletes nothing
 
 ### Task 3: Screens
 
 **Files:** Create `apps/web/src/pages/OutletPhone.tsx`, `apps/web/src/lib/outletPhone.ts`(+test), `apps/web/src/pages/AttendancePins.tsx`; Modify `App.tsx`, `TeamSection.tsx`, `lib/team.ts`, `MyProfile.tsx`, `AttendancePlan.tsx`, `AttendanceSettings.tsx`, `lib/attendance.ts`
 
-- [ ] Outlet phone: number, PIN, notice, photo, result, then back to the start by itself
-- [ ] Settings > Team: add an outlet phone; it can be reset and removed, not given roles
-- [ ] Give PINs on the Attendance page; choose your own under Profile; days photos are kept under Settings
+- [x] Outlet phone: number, PIN, notice, photo, result, then back to the start by itself
+- [x] Settings > Team: add an outlet phone; it can be reset and removed, not given roles
+- [x] Give PINs on the Attendance page; choose your own under Profile; days photos are kept under Settings
 
-### Task 4: Check, review, pull request
+### Task 4: Closing a chit group (added by Pixie, 27 Dec 2026)
 
-- [ ] Walk through it in a browser with real storage
+A tucked-away button, the warning "This would close the current chit group. Do you want to proceed?", then the owner's
+approval. Only the owner approves. The owner closing one also goes through two steps.
+
+**Files:** Create `supabase/migrations/20261227170000_chit_closing.sql`, `supabase/tests/database/chit_closing.test.sql`, `apps/web/src/pages/ChitClosing.tsx`; Modify `ChitGroup.tsx`, `Chits.tsx`, `Overview.tsx`, `ui.tsx`, `lib/chits.ts`
+
+Decided here: a group still has to be finished (every chit given, every EMI paid) to be asked for or closed; the owner's
+two steps are the same with or without a request; approving checks everything again.
+
+- [x] Tests first, then the migration
+- [x] Screens, tried in a browser
+
+### Task 5: Check, review, pull request
+
+- [x] Walk through it in a browser with real storage
 - [ ] One review of the whole branch; fix what matters; docs; pull request
