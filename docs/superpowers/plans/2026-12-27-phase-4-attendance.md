@@ -44,7 +44,7 @@
 
 ### Task 1: Tables, access, shifts and planning
 
-**Files:** Create `supabase/migrations/20261227120000_attendance.sql`; Test `supabase/tests/database/attendance.test.sql`
+**Files:** Create `supabase/migrations/20261227153135_attendance.sql`; Test `supabase/tests/database/attendance.test.sql`
 
 **Interfaces (produces):**
 - Tables `shifts`, `employee_schedules`, `off_days`, `holidays`, `attendance_marks`, `attendance_corrections`, `attendance_day_changes`, `attendance_days`, `ot_requests`, `leave_requests`; `outlets.latitude/longitude/radius_m`; `employees.attendance_consent_at`; settings `attendance_from`, `photo_required`, `review_accuracy_m`, `daily_paid_holidays`, `ot_in_payroll`
