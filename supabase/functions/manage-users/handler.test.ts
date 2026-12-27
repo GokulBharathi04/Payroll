@@ -300,3 +300,38 @@ Deno.test('remove access keeps the account when it is used elsewhere', async () 
   assertEquals(r.body, { removed: true, signed_out_everywhere: false, deleted: false });
   assertEquals(f.log, []);
 });
+
+const DEVICE = { action: 'create_device_login', organisation_id: ORG, outlet_id: OUTLET };
+
+Deno.test('an outlet phone gets a username and a password', async () => {
+  const f = fake({ admin_device_username: 'aasife-device-2' });
+  const r = await handle(DEVICE, f.deps);
+  assertEquals(r.body, { login: 'aasife-device-2', temporary_password: 'Abcdefgh2345' });
+  assertEquals(f.rpcs, [
+    { fn: 'admin_device_username', args: { p_actor: CALLER, p_organisation_id: ORG, p_outlet_id: OUTLET } },
+    { fn: 'admin_add_device_login', args: { p_actor: CALLER, p_organisation_id: ORG, p_user_id: NEW_ID, p_outlet_id: OUTLET } },
+  ]);
+  assertEquals(f.log, ['create aasife-device-2@payroll.local Abcdefgh2345']);
+  assertEquals(f.meta, [{ created_by: 'manage-users' }]);
+});
+
+Deno.test('an outlet phone needs an outlet, and the owner', async () => {
+  const f = fake();
+  assertEquals((await handle({ ...DEVICE, outlet_id: undefined }, f.deps)).body, { error: 'Outlet is missing or not valid' });
+  const g = fake({ admin_device_username: { code: '42501', message: 'Only the owner can manage logins' } });
+  assertEquals((await handle(DEVICE, g.deps)).status, 403);
+  assertEquals([...f.log, ...g.log], []);
+});
+
+Deno.test('an outlet phone that can\'t be linked is taken away again', async () => {
+  const f = fake({ admin_device_username: 'aasife-device-2', admin_add_device_login: { code: 'P0001', message: 'Choose one of your outlets' } });
+  const r = await handle(DEVICE, f.deps);
+  assertEquals(r.status, 400);
+  assertEquals(f.log, ['create aasife-device-2@payroll.local Abcdefgh2345', `delete ${NEW_ID}`]);
+});
+
+Deno.test('an outlet phone\'s password is reset to a password, not a PIN', async () => {
+  const f = fake({ admin_prepare_reset: 'device' });
+  const r = await handle({ action: 'reset_password', organisation_id: ORG, user_id: USER }, f.deps);
+  assertEquals(r.body, { temporary_password: 'Abcdefgh2345' });
+});

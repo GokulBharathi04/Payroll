@@ -7,7 +7,7 @@ import { fmtMonth } from '../lib/payroll';
 import type { OrgSettings } from '../lib/deductions';
 import { Button, Checkbox, ErrorNote, Field, FormGrid, Loading, Section, Select, useToast } from '../components/ui';
 
-type Form = Pick<OrgSettings, 'attendance_from' | 'photo_required' | 'review_accuracy_m' | 'daily_paid_holidays' | 'ot_in_payroll'>;
+type Form = Pick<OrgSettings, 'attendance_from' | 'photo_required' | 'review_accuracy_m' | 'daily_paid_holidays' | 'ot_in_payroll' | 'photo_retention_days'>;
 
 // How attendance is taken and how it reaches payroll.
 export default function AttendanceSettings() {
@@ -18,7 +18,7 @@ export default function AttendanceSettings() {
   const { busy, error: actError, act } = useAction();
   const { data, error, reload } = useLoad(() => run<OrgSettings>(sb.from('organisation_settings').select('*').eq('organisation_id', org.id).single()), [org.id]);
   useEffect(() => {
-    if (data) setF({ attendance_from: data.attendance_from, photo_required: data.photo_required, review_accuracy_m: data.review_accuracy_m, daily_paid_holidays: data.daily_paid_holidays, ot_in_payroll: data.ot_in_payroll });
+    if (data) setF({ attendance_from: data.attendance_from, photo_required: data.photo_required, review_accuracy_m: data.review_accuracy_m, daily_paid_holidays: data.daily_paid_holidays, ot_in_payroll: data.ot_in_payroll, photo_retention_days: data.photo_retention_days });
   }, [data]);
   const set = (v: Partial<Form>) => setF(p => p && { ...p, ...v });
   const [y, m] = todayInIndia().split('-').map(Number);
@@ -28,9 +28,11 @@ export default function AttendanceSettings() {
   const save = () => act(async () => {
     if (!f) return;
     if (!Number.isInteger(f.review_accuracy_m) || f.review_accuracy_m < 10 || f.review_accuracy_m > 1000) throw new Error('How exact the location must be is 10 to 1,000 metres');
+    if (!Number.isInteger(f.photo_retention_days) || f.photo_retention_days < 60 || f.photo_retention_days > 365) throw new Error('Photos are kept for 60 to 365 days');
+    const changesPay = (['attendance_from', 'daily_paid_holidays', 'ot_in_payroll'] as const).some(k => f[k] !== data?.[k]);
     await run(sb.from('organisation_settings').update(f).eq('organisation_id', org.id));
     await reload();
-    toast('Saved. Payrolls that aren’t approved need calculating again.');
+    toast(changesPay ? 'Saved. Payrolls that aren’t approved need calculating again.' : 'Saved');
   });
   return (
     <Section title="Attendance" subtitle={owner ? 'Shifts, days off and holidays are on the Attendance page' : 'Only the owner can change these'}>
@@ -43,6 +45,9 @@ export default function AttendanceSettings() {
             </Field>
             <Field label="Location must be exact to (metres)" hint="A weaker location waits for the supervisor">
               <input className="input" type="number" min={10} max={1000} value={f.review_accuracy_m} disabled={!owner} onChange={e => set({ review_accuracy_m: Number(e.target.value) })} />
+            </Field>
+            <Field label="Keep photos for (days)" hint="Older photos are deleted every night. The times stay.">
+              <input className="input" type="number" min={60} max={365} value={f.photo_retention_days} disabled={!owner} onChange={e => set({ photo_retention_days: Number(e.target.value) })} />
             </Field>
           </FormGrid>
           <div className="flex flex-col gap-2">

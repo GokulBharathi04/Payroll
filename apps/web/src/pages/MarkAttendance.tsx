@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { sb, run } from '../lib/supabase';
 import { useAction, useLoad } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtClock, nextMark, REVIEW_REASONS, type Mark, type ReviewReason } from '../lib/attendance';
 import { todayInIndia } from '../lib/format';
-import { currentPosition, openCamera, takePicture, uploadAttendancePhoto } from '../lib/marking';
+import { currentPosition, takePicture, uploadAttendancePhoto, useCamera } from '../lib/marking';
 import type { EmployeeLink } from '../lib/types';
 import { Button, ErrorNote, Loading, Modal, Notice } from '../components/ui';
 
@@ -52,13 +52,27 @@ export default function MarkAttendance({ employee }: { employee: EmployeeLink })
   );
 }
 
+// The notice everybody agrees to once. `shared` is the outlet phone.
+export function ConsentNotice({ photo, shared }: { photo: boolean; shared?: boolean }) {
+  return (
+    <>
+      <p>When you mark in or out, the app saves the time, where {shared ? 'this' : 'your'} phone is{photo ? ' and a photo of you' : ''}. It is used only to check attendance.</p>
+      <p className="mt-2">{shared ? 'Nothing is saved at any other moment.' : 'Your location is taken only at that moment, never during the day.'} Your manager, your supervisor and the payroll team can see the time and place{photo ? '. Your supervisor and the payroll team can see the photo, and it is deleted after some months' : ''}.</p>
+    </>
+  );
+}
+
+export function CameraView({ camera }: { camera: ReturnType<typeof useCamera> }) {
+  return <video ref={camera.video} autoPlay playsInline muted onLoadedData={camera.onReady}
+    className="mx-auto aspect-square w-full max-w-xs -scale-x-100 rounded-lg bg-slate-200 object-cover" />;
+}
+
 function Consent({ photo, onAgreed }: { photo: boolean; onAgreed: () => Promise<void> }) {
   const { busy, error, act } = useAction();
   return (
     <div className="mt-2 text-sm">
       <ErrorNote error={error} />
-      <p>When you mark in or out, the app saves the time, where your phone is{photo ? ' and a photo of you' : ''}. It is used only to check attendance.</p>
-      <p className="mt-2">Your location is taken only at that moment, never during the day. Your manager, your supervisor and the payroll team can see the time and place{photo ? '. Your supervisor and the payroll team can see the photo' : ''}.</p>
+      <ConsentNotice photo={photo} />
       <Button className="mt-3" busy={busy} onClick={() => act(async () => { await run(sb.rpc('give_attendance_consent')); await onAgreed(); })}>I agree</Button>
     </div>
   );
@@ -68,27 +82,11 @@ function MarkModal({ kind, photo, employee, onClose, onDone }: {
   kind: 'in' | 'out'; photo: boolean; employee: EmployeeLink; onClose: () => void; onDone: (r: Result) => Promise<void>;
 }) {
   const { org } = useOrg();
-  const video = useRef<HTMLVideoElement>(null);
-  const [ready, setReady] = useState(!photo);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const camera = useCamera(photo);
   const { busy, error, act } = useAction();
 
-  useEffect(() => {
-    if (!photo) return;
-    let live = true;
-    let stream: MediaStream | null = null;
-    setCameraError(null);
-    openCamera().then(s => {
-      if (!live) { s.getTracks().forEach(t => t.stop()); return; }
-      stream = s;
-      if (video.current) { video.current.srcObject = s; void video.current.play().catch(() => undefined); }
-    }).catch((e: Error) => { if (live) setCameraError(e.message); });
-    return () => { live = false; stream?.getTracks().forEach(t => t.stop()); };
-  }, [photo, attempt]);
-
   const mark = () => act(async () => {
-    const picture = photo && video.current ? await takePicture(video.current) : null;
+    const picture = photo && camera.video.current ? await takePicture(camera.video.current) : null;
     const [path, at] = await Promise.all([picture && uploadAttendancePhoto(org.id, employee.id, picture), currentPosition()]);
     await onDone(await run<Result>(sb.rpc('mark_attendance', {
       p_kind: kind, p_latitude: at?.latitude ?? null, p_longitude: at?.longitude ?? null, p_accuracy_m: at?.accuracy ?? null, p_photo_path: path,
@@ -97,13 +95,10 @@ function MarkModal({ kind, photo, employee, onClose, onDone }: {
   return (
     <Modal open title={kind === 'in' ? 'Mark in' : 'Mark out'} onClose={onClose}
       footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-        {cameraError ? <Button onClick={() => setAttempt(n => n + 1)}>Try the camera again</Button>
-          : <Button busy={busy} disabled={!ready} onClick={mark}>{photo ? `Take photo and mark ${kind}` : `Mark ${kind}`}</Button>}</>}>
-      <ErrorNote error={error ?? cameraError} />
-      {photo && !cameraError && (
-        <video ref={video} autoPlay playsInline muted onLoadedData={() => setReady(true)}
-          className="mx-auto aspect-square w-full max-w-xs -scale-x-100 rounded-lg bg-slate-200 object-cover" />
-      )}
+        {camera.error ? <Button onClick={camera.retry}>Try the camera again</Button>
+          : <Button busy={busy} disabled={photo && !camera.ready} onClick={mark}>{photo ? `Take photo and mark ${kind}` : `Mark ${kind}`}</Button>}</>}>
+      <ErrorNote error={error ?? camera.error} />
+      {photo && !camera.error && <CameraView camera={camera} />}
       <p className="mt-3 text-sm text-muted">{busy ? 'Finding where you are. This can take a few seconds.' : 'Allow location if your phone asks.'}</p>
     </Modal>
   );

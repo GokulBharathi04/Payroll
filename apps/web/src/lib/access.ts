@@ -11,7 +11,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   front_desk: 'Front desk',
   manager: 'Manager',
   supervisor: 'Supervisor',
-  device: 'Outlet device',
+  device: 'Outlet phone',
 };
 
 export function groupAccess(members: MemberRow[], links: EmployeeLink[]): OrgAccess[] {

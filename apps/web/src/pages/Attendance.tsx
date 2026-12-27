@@ -13,6 +13,7 @@ import { canRunPayroll } from '../lib/access';
 import { useAttendancePhoto } from '../lib/marking';
 import AttendanceRequests from './AttendanceRequests';
 import AttendancePlan from './AttendancePlan';
+import AttendancePins from './AttendancePins';
 import { Badge, Button, cx, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, useToast } from '../components/ui';
 
 export function MonthPicker({ value, onChange }: { value: string; onChange: (m: string) => void }) {
@@ -53,6 +54,7 @@ export default function Attendance({ tab }: { tab?: string }) {
       {current === 'month' && <MonthView />}
       {current === 'requests' && <AttendanceRequests />}
       {current === 'plan' && <AttendancePlan />}
+      {current === 'pins' && <AttendancePins />}
       {current === 'overtime' && <OvertimeReport />}
     </>
   );
@@ -240,7 +242,7 @@ function DayModal({ person, date, onClose, onChanged }: Selected & { onClose: ()
 
 export function MarkRow({ mark, canFix, name, onReviewed }: { mark: Mark; canFix: boolean; name?: string; onReviewed: () => Promise<void> }) {
   const { outlets, roles } = useOrg();
-  const photo = useAttendancePhoto(canFixAttendance(roles) ? mark.photo_path : null)   // managers can’t open photos;
+  const photo = useAttendancePhoto(canFixAttendance(roles) ? mark.photo_path : null);   // managers can’t open photos
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const { busy, error, act } = useAction();
@@ -255,7 +257,7 @@ export function MarkRow({ mark, canFix, name, onReviewed }: { mark: Mark; canFix
         <p className={name ? undefined : 'font-medium'}>{mark.kind === 'in' ? 'In' : 'Out'} at {fmtClock(mark.marked_at)}{name && `, ${fmtDate(mark.work_date)}`}</p>
         <p className="text-muted">{outletName(outlets, mark.outlet_id)}
           {mark.distance_m !== null && `, ${fmtNum(mark.distance_m, 0)} m away`}{mark.accuracy_m !== null && `, exact to ${fmtNum(mark.accuracy_m, 0)} m`}
-          {mark.source === 'supervisor' && `. Marked for them: ${mark.note}`}</p>
+          {mark.source === 'device' && '. On the outlet phone'}{mark.source === 'supervisor' && `. Marked for them: ${mark.note}`}</p>
         {mark.review_reason && <p className={waiting ? 'text-amber-900' : 'text-muted'}>{REVIEW_REASONS[mark.review_reason]}
           {!waiting && `. ${mark.review_status === 'approved' ? 'Approved' : 'Rejected'}${mark.review_note ? `: ${mark.review_note}` : ''}`}</p>}
         <ErrorNote error={error} />
