@@ -40,7 +40,7 @@
 
 ### Task 1: Job roles
 
-**Files:** Create `supabase/migrations/20261226200000_job_roles_and_transfers.sql`; Test `supabase/tests/database/roles_transfers.test.sql`; modify `manager.test.sql` (new `add_employee` arguments)
+**Files:** Create `supabase/migrations/20261227105446_job_roles_and_transfers.sql`; Test `supabase/tests/database/roles_transfers.test.sql`; modify `manager.test.sql` (new `add_employee` arguments)
 
 **Interfaces (produces):**
 - `job_roles(id, organisation_id, title, department, description, responsibilities, default_structure_id, is_active, created_at)`; `employees.job_role_id`
