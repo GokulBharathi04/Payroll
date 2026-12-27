@@ -13,7 +13,10 @@ export const COMMON_DEDUCTIONS = ['CHIT', 'ADVANCE', 'PARCEL', 'PT'];
 
 export const deductionLabel = (code: string) => LABELS[code] ?? humanize(code.toLowerCase());
 
-export type OrgSettings = { organisation_id: string; deductions_enabled: string[]; chit_desk_due_day: number };
+export type OrgSettings = {
+  organisation_id: string; deductions_enabled: string[]; chit_desk_due_day: number;
+  attendance_from: string | null; photo_required: boolean; review_accuracy_m: number; daily_paid_holidays: boolean; ot_in_payroll: boolean;
+};
 export type DeductionState = { code: string; enabled: boolean; since: string | null; note: string | null };
 
 // ---------------------------------------------------------------------------

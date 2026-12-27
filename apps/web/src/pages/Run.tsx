@@ -11,6 +11,7 @@ import { Button, ErrorNote, Field, Loading, Modal, Notice, PageHeader, Stat, Sta
 
 type Missing = { employee_id: string; full_name: string; outlet_id: string };
 type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'bank_account' | 'ifsc'> };
+type Note = { payslip_id: string; kind: 'marks' | 'overtime' | 'leave' | 'no_out' | 'part_shift' | 'typed' | 'no_shift'; n: number };
 type InputDef = { code: string; name: string; hint?: string };
 type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'switched_off' | 'no_parcel_rule' | 'no_chit_rule'; amount: number };
 
@@ -20,6 +21,16 @@ const WARNINGS: Record<Warning['kind'], string> = {
   switched_off: 'Entered for the month but switched off, so not deducted. It waits until the deduction is on again',
   no_parcel_rule: 'Parcel bills are waiting, but the salary structure has no rule to deduct them',
   no_chit_rule: 'Chit EMIs are set to come off the salary, but the salary structure has no chit rule',
+};
+
+const NOTES: Record<Note['kind'], string> = {
+  marks: 'Attendance marks waiting for a check',
+  overtime: 'Overtime requests waiting',
+  leave: 'Leave requests waiting',
+  no_out: 'Days without an out mark, counted as worked',
+  part_shift: 'Days without a shift, all counted as paid. Check them and type the unpaid days if needed',
+  typed: 'Unpaid days typed in or uploaded, not from attendance',
+  no_shift: 'No shift, so unpaid days are not from attendance',
 };
 
 export default function RunPage({ id }: { id: string }) {
@@ -37,7 +48,7 @@ export default function RunPage({ id }: { id: string }) {
     slips.sort((a, b) => a.employees.employee_no.localeCompare(b.employees.employee_no));
     const ids = slips.map(s => s.id);
     const versionIds = Array.from(new Set(slips.map(s => s.version_id)));
-    const [worked, inputs, rules, lines, warnings, missing, settings] = await Promise.all([
+    const [worked, inputs, rules, lines, warnings, missing, settings, notes] = await Promise.all([
       ids.length ? run<WorkedDay[]>(sb.from('payslip_worked_days').select('*').in('payslip_id', ids)) : Promise.resolve([]),
       ids.length ? run<PayslipInput[]>(sb.from('payslip_inputs').select('*').in('payslip_id', ids)) : Promise.resolve([]),
       versionIds.length ? run<Rule[]>(sb.from('salary_rules').select('*').in('version_id', versionIds).order('sequence')) : Promise.resolve([]),
@@ -45,8 +56,9 @@ export default function RunPage({ id }: { id: string }) {
       run<Warning[]>(sb.rpc('payroll_run_warnings', { p_run_id: id })),
       run<Missing[]>(sb.rpc('payroll_run_missing', { p_run_id: id })),
       run<OrgSettings>(sb.from('organisation_settings').select('*').eq('organisation_id', org.id).single()),
+      run<Note[]>(sb.rpc('payroll_attendance_notes', { p_run_id: id })),
     ]);
-    return { run: runRow, slips, worked, inputs, rules, lines, warnings, missing, settings };
+    return { run: runRow, slips, worked, inputs, rules, lines, warnings, missing, settings, notes };
   }, [id, org.id]);
 
   // Amounts typed in each month, per salary structure version. Deductions the organisation has switched off are left out.
@@ -143,6 +155,7 @@ export default function RunPage({ id }: { id: string }) {
       </div>
 
       <Warnings rows={data.warnings} slips={data.slips} />
+      {r.status !== 'locked' && <AttendanceNotes rows={data.notes} slips={data.slips} />}
       {data.missing.length > 0 && (
         <div className="mb-4"><Notice tone="warn">
           Not in any payroll for {fmtMonth(r.period_month)}: {data.missing.map(m => `${m.full_name} (${outletName(outlets, m.outlet_id)})`).join(', ')}.
@@ -205,7 +218,7 @@ export default function RunPage({ id }: { id: string }) {
         </div>
       )}
 
-      <EditSlipModal slip={editing} onClose={() => setEditing(null)}
+      <EditSlipModal slip={editing} usesAttendance={data.settings.attendance_from !== null && data.settings.attendance_from <= r.period_month} onClose={() => setEditing(null)}
         worked={data.worked} inputs={data.inputs} defs={editing ? inputDefs.get(editing.version_id) ?? [] : []}
         onSaved={async () => { setEditing(null); await reload(); toast('Saved. Calculate again to update the amounts.'); }} />
 
@@ -237,8 +250,26 @@ function Warnings({ rows, slips }: { rows: Warning[]; slips: Slip[] }) {
   );
 }
 
-function EditSlipModal({ slip, onClose, worked, inputs, defs, onSaved }: {
-  slip: Slip | null; onClose: () => void; worked: WorkedDay[]; inputs: PayslipInput[]; defs: InputDef[]; onSaved: () => Promise<void>;
+function AttendanceNotes({ rows, slips }: { rows: Note[]; slips: Slip[] }) {
+  if (rows.length === 0) return null;
+  const waiting = rows.some(r => ['marks', 'overtime', 'leave'].includes(r.kind));
+  return (
+    <Notice tone={waiting || rows.some(r => r.kind === 'part_shift') ? 'warn' : 'info'}>
+      {waiting && <p className="mb-1.5">Finish what is waiting before you approve. <Link to="/attendance/requests" className="underline">Open requests</Link></p>}
+      <ul className="space-y-1.5">
+        {(Object.keys(NOTES) as Note['kind'][]).filter(k => rows.some(r => r.kind === k)).map(k => (
+          <li key={k}>
+            <span className="font-medium">{NOTES[k]}:</span>{' '}
+            {rows.filter(r => r.kind === k).map(r => `${slips.find(s => s.id === r.payslip_id)?.employees.full_name ?? 'Employee'}${r.n > 1 ? ` (${r.n})` : ''}`).join(', ')}
+          </li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
+function EditSlipModal({ slip, usesAttendance, onClose, worked, inputs, defs, onSaved }: {
+  slip: Slip | null; usesAttendance: boolean; onClose: () => void; worked: WorkedDay[]; inputs: PayslipInput[]; defs: InputDef[]; onSaved: () => Promise<void>;
 }) {
   const [lop, setLop] = useState('0');
   const [ot, setOt] = useState('0');
@@ -255,6 +286,10 @@ function EditSlipModal({ slip, onClose, worked, inputs, defs, onSaved }: {
   }, [slip, worked, inputs, defs]);
 
   if (!slip) return null;
+  const mine = worked.filter(w => w.payslip_id === slip.id);
+  const typed = usesAttendance && mine.some(w => w.source === 'manual');
+  const fromAttendance = !typed && mine.some(w => w.source === 'attendance');
+  const takeAttendance = () => act(async () => { await run(sb.rpc('use_attendance', { p_payslip_id: slip.id })); await onSaved(); });
 
   const save = () => act(async () => {
     const lopN = Number(lop || 0);
@@ -277,6 +312,9 @@ function EditSlipModal({ slip, onClose, worked, inputs, defs, onSaved }: {
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Save</Button></>}>
       <ErrorNote error={error} />
       <h3 className="mb-2 text-xs font-semibold text-muted">Attendance</h3>
+      {fromAttendance && <p className="mb-2 text-xs text-muted">Taken from attendance. What you type here is kept instead.</p>}
+      {typed && <p className="mb-2 text-xs text-muted">Typed in or uploaded.{' '}
+        <button type="button" className="text-teal-ink underline" disabled={busy} onClick={takeAttendance}>Use attendance instead</button></p>}
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <Field label="Unpaid days (LOP)" hint={`Out of ${slip.month_days} days in the month`}>
           <input className="input" type="number" min={0} max={slip.month_days} step="0.5" value={lop} onChange={e => setLop(e.target.value)} />

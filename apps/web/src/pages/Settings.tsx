@@ -8,6 +8,9 @@ import { LOGIN_CODE_RE } from '../lib/team';
 import TeamSection from './TeamSection';
 import JobRoles from './JobRoles';
 import DeductionSettings from './DeductionSettings';
+import AttendanceSettings from './AttendanceSettings';
+import { currentPosition } from '../lib/marking';
+import { parsePlace } from '../lib/attendance';
 import type { Outlet, SlabRow, SlabTable } from '../lib/types';
 import { Badge, Button, Checkbox, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, useToast } from '../components/ui';
 
@@ -20,6 +23,7 @@ export default function Settings() {
       <OutletsSection />
       <JobRoles />
       {roles.includes('owner') && <TeamSection />}
+      <AttendanceSettings />
       <DeductionSettings />
       <SlabsSection />
       <Notice>{PF_ESI_NOTE}</Notice>
@@ -74,12 +78,13 @@ function OutletsSection() {
       {outlets.length === 0 ? <p className="text-sm text-muted">No outlets yet.</p> : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Name</th><th>State</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>State</th><th>Location</th><th>Status</th><th></th></tr></thead>
             <tbody>
               {outlets.map(o => (
                 <tr key={o.id}>
                   <td className="font-medium">{o.name}</td>
                   <td>{stateName(o.state_code)}</td>
+                  <td>{o.latitude === null ? <span className="text-muted">Not set</span> : `Within ${o.radius_m} m`}</td>
                   <td>{o.is_active ? <Badge tone="green">Open</Badge> : <Badge>Closed</Badge>}</td>
                   <td className="text-right"><Button size="sm" variant="ghost" onClick={() => setEditing(o)}>Edit</Button></td>
                 </tr>
@@ -100,19 +105,35 @@ function OutletModal({ outlet, orgId, defaultState, onClose, onSaved }: {
   const [name, setName] = useState('');
   const [state, setState] = useState(defaultState);
   const [open, setOpen] = useState(true);
+  const [place, setPlace] = useState('');
+  const [radius, setRadius] = useState('150');
+  const [found, setFound] = useState<string | null>(null);
   const { busy, error, act } = useAction();
   useEffect(() => {
     if (!outlet) return;
     setName(outlet === 'new' ? '' : outlet.name);
     setState(outlet === 'new' ? defaultState : outlet.state_code);
     setOpen(outlet === 'new' ? true : outlet.is_active);
+    setPlace(outlet === 'new' || outlet.latitude === null ? '' : `${outlet.latitude}, ${outlet.longitude}`);
+    setRadius(String(outlet === 'new' ? 150 : outlet.radius_m));
+    setFound(null);
   }, [outlet, defaultState]);
   if (!outlet) return null;
   const save = () => act(async () => {
     if (!name.trim()) throw new Error('Give the outlet a name');
-    if (outlet === 'new') await run(sb.from('outlets').insert({ organisation_id: orgId, name: name.trim(), state_code: state }));
-    else await run(sb.from('outlets').update({ name: name.trim(), state_code: state, is_active: open }).eq('id', outlet.id));
+    const radius_m = Number(radius);
+    if (!Number.isInteger(radius_m) || radius_m < 20 || radius_m > 5000) throw new Error('The outlet area is 20 to 5,000 metres');
+    const row = { name: name.trim(), state_code: state, radius_m, ...parsePlace(place) };
+    if (outlet === 'new') await run(sb.from('outlets').insert({ organisation_id: orgId, ...row }));
+    else await run(sb.from('outlets').update({ ...row, is_active: open }).eq('id', outlet.id));
     await onSaved();
+  });
+  const here = () => act(async () => {
+    setFound(null);
+    const p = await currentPosition();
+    if (!p) throw new Error('Your location didn’t come through. Allow location for this site and try again.');
+    setPlace(`${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}`);
+    setFound(`Exact to ${Math.round(p.accuracy)} m.${p.accuracy > 50 ? ' Try again on a phone near the door for a better one.' : ''}`);
   });
   return (
     <Modal open title={outlet === 'new' ? 'Add outlet' : 'Edit outlet'} onClose={onClose}
@@ -121,6 +142,11 @@ function OutletModal({ outlet, orgId, defaultState, onClose, onSaved }: {
       <div className="flex flex-col gap-3">
         <Field label="Name"><input className="input" value={name} onChange={e => setName(e.target.value)} autoFocus /></Field>
         <Field label="State"><Select value={state} onChange={setState} options={STATES.map(s => ({ value: s.code, label: s.name }))} /></Field>
+        <Field label="Location" hint={found ?? 'Latitude and longitude, as copied from Google Maps. Used to check attendance marks.'}>
+          <input className="input" value={place} onChange={e => setPlace(e.target.value)} placeholder="11.664300, 78.146000" />
+        </Field>
+        <div><Button size="sm" variant="secondary" busy={busy} onClick={here}>I’m at the outlet, use my location</Button></div>
+        <Field label="Outlet area (metres around it)"><input className="input" type="number" min={20} max={5000} value={radius} onChange={e => setRadius(e.target.value)} /></Field>
         {outlet !== 'new' && <Checkbox label="Open" checked={open} onChange={setOpen} />}
       </div>
     </Modal>

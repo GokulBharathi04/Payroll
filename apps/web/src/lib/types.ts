@@ -4,7 +4,7 @@ export type Organisation = { id: string; name: string; state_code: string; login
 export type MemberRow = { organisation_id: string; role: Role; organisations: Organisation };
 export type EmployeeLink = { id: string; organisation_id: string; employee_no: string; full_name: string; outlet_id: string; organisations: Organisation };
 
-export type Outlet = { id: string; organisation_id: string; name: string; state_code: string; is_active: boolean };
+export type Outlet = { id: string; organisation_id: string; name: string; state_code: string; is_active: boolean; latitude: number | null; longitude: number | null; radius_m: number };
 
 export type Employee = {
   id: string;
@@ -98,7 +98,7 @@ export type Payslip = {
   calculated_at: string | null;
 };
 
-export type WorkedDay = { payslip_id: string; code: string; days: number; hours: number };
+export type WorkedDay = { payslip_id: string; code: string; days: number; hours: number; source: 'start' | 'attendance' | 'manual' };
 export type PayslipInput = { payslip_id: string; code: string; amount: number; note: string | null };
 export type PayslipLine = {
   payslip_id: string; sequence: number; rule_code: string; name: string; category_code: string; on_payslip: boolean;
