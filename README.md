@@ -70,7 +70,8 @@ Photos are deleted after 90 days, or the days set in Settings > Attendance. This
 project: deploy `clean-up-photos` without JWT checks, then run
 `insert into private.app_settings values ('functions_url', 'https://<project ref>.supabase.co/functions/v1');`
 
-For now marking works in the browser; the Android app asks for the camera and location from its next version.
+Marking works in the browser and in the Android app. The phone asks for the camera and location the first time. To keep an outlet
+phone on the marking screen, use Android's own screen pinning (Settings > Security > App pinning) and keep it on charge.
 
 ## Android app
 
@@ -108,8 +109,9 @@ The privacy policy address is `https://gokulbharathi04.github.io/Payroll/privacy
 Before the first upload to Google Play:
 
 - Data safety form: the app includes the office screens, so declare what they collect too. That is names, email
-  addresses, user IDs, phone numbers, bank details, government ID numbers, photos and ID card files. Data is
-  encrypted in transit, and there is no location, contacts or advertising data. Check the answers against Play's
+  addresses, user IDs, phone numbers, bank details, government ID numbers, photos and ID card files. Marking attendance
+  collects precise location and a photo, only while the app is open. Data is encrypted in transit, and there is no contacts
+  or advertising data. Check the answers against Play's
   current form.
 - Play's rules on account creation and privacy policies: the app offers "Create account" but has no way to delete an
   account, and it doesn't link to the privacy policy. Check the current rules, then add both or hide account

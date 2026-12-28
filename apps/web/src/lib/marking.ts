@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { sb } from './supabase';
 import { todayInIndia } from './format';
+import { isNativeApp } from './platform';
 
 // Attendance photos are in the private "attendance-photos" bucket at <organisation_id>/<employee_id>/<yyyy-mm>/<id>.jpg.
 const BUCKET = 'attendance-photos';
@@ -23,7 +24,7 @@ export async function openCamera(): Promise<MediaStream> {
   try {
     return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: false });
   } catch {
-    throw new Error('The camera didn’t open. Allow the camera for this site in your phone’s settings and try again.');
+    throw new Error(`The camera didn’t open. Allow the camera for this ${isNativeApp() ? 'app' : 'site'} in your phone’s settings and try again.`);
   }
 }
 
