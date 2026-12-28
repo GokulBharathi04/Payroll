@@ -181,7 +181,7 @@ select results_eq($$ select pg_temp.line('asha', 'nov', 'ADVANCE'), pg_temp.line
 -- ---------------------------------------------------------------------------
 select pg_temp.sign_in(3);
 select is((select count(*)::int from public.parcel_bills), 0, 'the bills themselves are for the office');
-select ok((select count(*) = 5 and bool_and(payslip_id in ((pg_temp.slip('asha', 'sep')).id, (pg_temp.slip('asha', 'oct')).id)) from public.payslip_line_items), 'Asha sees the items on her own payslips');
+select is((select count(*)::int from public.payslip_line_items), 0, 'and so is what was taken from each');
 select throws_like($$ select * from public.employee_deduction_state(pg_temp.v('asha'), '2026-10-01') $$, '%access%', 'and so are the switches');
 select pg_temp.sign_in(4);
 select is((select count(*)::int from public.parcel_bills where organisation_id = pg_temp.v('org'))

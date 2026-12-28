@@ -9,7 +9,7 @@ type PrintedSlip = Pick<Payslip, 'period_month' | 'month_days' | 'paid_days' | '
 
 const EARNING = new Set(['BASIC', 'DA', 'ALW']);
 
-// The payslip as printed. The office page and the employee's own page both show this.
+// The payslip as printed. Only owner and payroll see it.
 export function PayslipDocument({ orgName, outletName, employee: e, slip, lines, worked, items = [] }: {
   orgName: string; outletName: string; employee: Employee; slip: PrintedSlip; lines: PayslipLine[]; worked: WorkedDay[]; items?: LineItem[];
 }) {

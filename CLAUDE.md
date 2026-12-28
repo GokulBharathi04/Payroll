@@ -155,11 +155,12 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 
 ## Employee access
 
-- An employee (`employees.user_id`) reads only their own payslips, and only while the run is approved or locked
-  (`private.my_payslip_ids()`): the lines with `on_payslip`, their worked days, attendance, leave and own photo. No access to
-  runs, inputs, contracts or structures. They write only by marking attendance and requesting leave.
-- Their screens are `#/`, `#/my/payslips`, `#/my/payslips/<id>`, `#/my/attendance` and `#/my/profile`. The office and employee
-  payslip pages share `components/PayslipDocument.tsx`. Owners and payroll staff keep the office screens.
+- Pixie's rule: only owner and payroll see payslips. An employee (`employees.user_id`) sees two amounts a month, their
+  salary (net pay) and what was taken for chits, through `my_salaries`, and only while the run is approved or locked
+  (`private.my_payslip_ids()`). They also read their own attendance, leave and photo, never payslips, runs, inputs,
+  contracts or structures. They write only by marking attendance and requesting leave. Managers and supervisors see no staff pay.
+- Their screens are `#/`, `#/my/salary`, `#/my/attendance` and `#/my/profile` (`#/my/payslips`, in older links, shows the
+  salary page). Owners and payroll staff keep the office screens.
 
 ## Android app
 
@@ -186,12 +187,12 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   `organisation_members` row per role, so a person can hold several. Payroll data is visible only to `owner` and
   `payroll` (`private.payroll_organisation_ids()`). Other roles see the organisation and outlets. The front desk also has chits and
   parcel bills. A manager sees staff at their own outlets without pay (`outlet_staff`), adds employees
-  (`add_employee`), sees attendance, requests overtime and answers leave first, never payroll. Employees see no chits or bills beyond their own payslip. A supervisor
+  (`add_employee`), sees attendance, requests overtime and answers leave first, never payroll. Employees see no chits or bills beyond the chit amount in `my_salaries`. A supervisor
   sees and fixes attendance, requests overtime and answers leave first, only at the outlets in `member_outlets`.
   Members see only their own membership rows; owners see all of them, list them with `team_logins` and change
   them with `set_member_roles` (owner only). A staff login (linked to an employee) can only be `supervisor`,
   `manager` or `front_desk`, and can have every role taken off while keeping its employee login. A linked active employee
-  (`employees.user_id`) reads only their own employee row, their organisation and its outlets, and their own payslips (see Employee access).
+  (`employees.user_id`) reads only their own employee row, their organisation and its outlets, and their own salary amounts (see Employee access).
 - Edge Functions are deployed with the Supabase MCP `deploy_edge_function`; secrets live in Supabase, never in
   the repo.
 - Privileges are explicit: `anon` gets nothing; `authenticated` gets column-level grants. Runs, payslips,
@@ -217,7 +218,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   is deleted so its username or email can be used again; if the delete fails it is banned instead (and logged).
   It reads `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from its environment and calls the service-role-only
   `admin_*` functions. A login used by more than one organisation can't be reset from one of them.
-- Web: payroll screens show only for owner and payroll; the front desk also gets Chits and Parcel bills, managers get Attendance and Staff, supervisors get Attendance, other roles see Home, and employees also get My attendance, Payslips and Profile. Owners
+- Web: payroll screens show only for owner and payroll; the front desk also gets Chits and Parcel bills, managers get Attendance and Staff, supervisors get Attendance, other roles see Home, and employees also get My attendance, Salary and Profile. Owners
   manage the team in Settings > Team; owner and payroll create employee logins on the employee page (Portal
   login card). A Turnstile CAPTCHA shows when `VITE_TURNSTILE_SITE_KEY` is set (from the repository variable
   `TURNSTILE_SITE_KEY` in `deploy-test.yml`; the secret key lives only in Supabase).

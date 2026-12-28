@@ -8,7 +8,7 @@
 
 **Tech Stack:** Postgres, React. No new packages: the formula parser is about 80 lines (`lib/formula.ts`), because `jsep` knows neither `RATE%` nor `and`/`or` as words.
 
-**Spec:** `docs/superpowers/specs/2026-12-18-payroll-expansion-design.md`, sections 9.10 and 9.11. PF and ESI (9.9) are the second part of phase 6, in their own plan.
+**Spec:** `docs/superpowers/specs/2026-12-18-payroll-expansion-design.md`, sections 9.10 and 9.11. PF and ESI (9.9) were dropped (Pixie, 28 Dec 2026).
 
 ## Decisions
 

@@ -244,7 +244,7 @@ select pg_temp.sign_in(5);
 select is((select count(*)::int from public.bonus_entries), 0, 'nor the front desk');
 select pg_temp.sign_in(6);
 select is((select count(*)::int from public.bonus_entries), 0, 'nor an employee');
-select is((select l.amount from public.payslip_lines l join public.payslips p on p.id = l.payslip_id where p.period_month = '2027-02-01' and l.rule_code = 'BONUS'), 1750::numeric, 'who sees the bonus on their payslip');
+select is((select count(*)::int from public.payslip_lines), 0, 'who doesn''t see payslip lines');
 select pg_temp.sign_in(4);
 select is((select count(*)::int from public.bonus_rounds), 0, 'nor another organisation');
 select throws_ok($$ select pg_temp.round(pg_temp.v('r'), pg_temp.i(), pg_temp.simple()) $$, '42501', null, 'which can''t save');

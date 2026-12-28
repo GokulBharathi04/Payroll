@@ -24,7 +24,7 @@ export function employeeMenu(roles: Role[], employee: EmployeeLink | null): Menu
   return [
     ...items,
     { to: '/my/attendance', label: 'My attendance', match: p => p.startsWith('/my/attendance') },
-    { to: '/my/payslips', label: 'Payslips', match: p => p.startsWith('/my/payslips') },
+    { to: '/my/salary', label: 'Salary', match: p => p.startsWith('/my/salary') || p.startsWith('/my/payslips') },
     { to: '/my/profile', label: 'Profile', match: p => p.startsWith('/my/profile') },
   ];
 }
@@ -33,8 +33,4 @@ export function employeeMenu(roles: Role[], employee: EmployeeLink | null): Menu
 export function lastFour(value: string | null | undefined): string {
   const s = (value ?? '').replace(/\s/g, '');
   return s ? `•••• ${s.slice(-4)}` : '—';
-}
-
-export function latestPayslip<T extends { period_month: string }>(rows: T[]): T | null {
-  return rows.reduce<T | null>((best, r) => (best && best.period_month >= r.period_month ? best : r), null);
 }

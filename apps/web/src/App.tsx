@@ -24,8 +24,7 @@ import PayslipPage from './pages/Payslip';
 import Settings from './pages/Settings';
 import Uploads from './pages/Uploads';
 import Home from './pages/Home';
-import MyPayslips from './pages/MyPayslips';
-import MyPayslip from './pages/MyPayslip';
+import MySalary from './pages/MySalary';
 import MyProfile from './pages/MyProfile';
 import ParcelBills from './pages/ParcelBills';
 import Chits from './pages/Chits';
@@ -174,7 +173,7 @@ function Shell({ value }: { value: OrgContextValue }) {
   const route = useRoute();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [route.path]);
-  const [a, b, c] = route.segments;
+  const [a, b] = route.segments;
   const office = canRunPayroll(value.roles);
   const nav = office ? NAV : employeeMenu(value.roles, value.employee);
 
@@ -184,7 +183,7 @@ function Shell({ value }: { value: OrgContextValue }) {
   else if (canSeeAttendance(value.roles) && a === 'attendance') page = <Attendance tab={b} />;
   else if (!office) {
     const me = value.employee;
-    if (me && a === 'my' && b === 'payslips') page = c ? <MyPayslip id={c} employee={me} /> : <MyPayslips employee={me} />;
+    if (me && a === 'my' && (b === 'salary' || b === 'payslips')) page = <MySalary employee={me} />;   // payslips: older links
     else if (me && a === 'my' && b === 'attendance') page = <MyAttendance employee={me} />;
     else if (me && a === 'my' && b === 'profile') page = <MyProfile employee={me} />;
     else if (a === 'staff' && value.roles.includes('manager')) page = <Staff />;

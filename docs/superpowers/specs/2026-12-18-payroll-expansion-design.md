@@ -672,6 +672,8 @@ notification_log     (id, organisation_id, user_id, kind, ref_date date, sent_at
 
 ### 9.9 PF and ESI (phase 6)
 
+Dropped on 28 Dec 2026 (Pixie): PF and ESI are not built. The rest of this section is kept as a record only.
+
 Decided: the first client's PF and ESI are filed by a separate consultant and are not deducted from staff, so
 PF and ESI stay **switched off** for them. They're built as options other clients can switch on (organisation
 setting `deductions_enabled`, 9.5), last within phase 6. `PF_ESI_NOTE` stays for organisations with them off;

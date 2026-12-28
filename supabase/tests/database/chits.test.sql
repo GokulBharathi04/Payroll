@@ -1,6 +1,6 @@
 -- Chits: the front desk's sheet, payments, changes, the payroll link and who can see them.
 begin;
-select plan(67);
+select plan(68);
 
 insert into auth.users (id, email, aud, role) values
   ('c1000000-0000-0000-0000-000000000001', 'chit-owner@example.com', 'authenticated', 'authenticated'),
@@ -139,6 +139,11 @@ select pg_temp.sign_in(1);
 select public.lock_payroll_run(pg_temp.v('run'));
 select results_eq($$ select ticket_id, amount, method, payslip_id is not null from public.chit_payments $$,
   $$ values (pg_temp.v('t1'), 4000.00::numeric, 'salary', true) $$, 'locking pays the EMI that was taken');
+select set_config('test.asha_net', (select net_pay::text from public.payslips where employee_id = pg_temp.v('asha')), true);
+select pg_temp.sign_in(3);
+select results_eq($$ select salary, chit from public.my_salaries(pg_temp.v('asha')) $$,
+  $$ select current_setting('test.asha_net')::numeric, 4000.00::numeric $$, 'the employee sees their salary and what was taken for chits');
+select pg_temp.sign_in(1);
 select is((select count(*)::int from public.deduction_carry_forwards where code is null or code = 'CHIT'), 0, 'an EMI left unpaid stays on the ticket, not as a carried amount');
 
 -- ---------------------------------------------------------------------------
