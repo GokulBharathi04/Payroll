@@ -10,7 +10,7 @@ import type { Employee } from '../lib/types';
 const org = { id: 'o1', name: 'Kitchen A', state_code: 'KL', login_code: 'kitchena' };
 const value: OrgContextValue = {
   userId: 'u0', userEmail: 'owner@example.com', org, roles: ['owner'], employee: null,
-  access: [{ org, roles: ['owner'], employee: null }], outlets: [], switchOrg: () => {}, reloadOrg: async () => {},
+  access: [{ org, roles: ['owner'], employee: null }], outlets: [], switchOrg: () => {}, reloadOrg: async () => {}, waiting: null, reloadWaiting: async () => {},
 };
 const employee = {
   id: 'e7', organisation_id: 'o1', employee_no: 'E0007', full_name: 'Rajesh Kumar', is_active: true, user_id: 'u7',

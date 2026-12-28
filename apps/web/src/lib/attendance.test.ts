@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { attendanceTabs, canChangeLeave, canRequestOt, dayLabel, fmtClock, fmtMinutes, indiaDate, indiaTime, leaveStep, monthDays, needsAttention, nextMark, parsePlace, unpaidDays, weekStart, workTimes, type AttendanceDay } from './attendance';
+import { attendanceTabs, canChangeLeave, canRequestOt, dayLabel, fmtClock, fmtMinutes, indiaDate, indiaTime, leaveStep, monthDays, needsAttention, nextMark, parsePlace, unpaidDays, waitingForMe, waitingText, weekStart, workTimes, type AttendanceDay, type LeaveWaiting } from './attendance';
 
 const day = (o: Partial<AttendanceDay>): AttendanceDay => ({
   employee_id: 'e1', work_date: '2027-02-03', outlet_id: 'o1', shift_id: 's1', status: 'present', first_in: null, last_out: null, worked_minutes: null,
@@ -100,4 +100,23 @@ test('a refusal can be changed only when the outlet had its say or wasn’t need
   expect(canChangeLeave({ status: 'rejected', outlet_step: 'waiting' })).toBe(false);
   expect(canChangeLeave({ status: 'rejected', outlet_step: 'refused' })).toBe(false);
   expect(canChangeLeave({ status: 'cancelled', outlet_step: 'approved' })).toBe(false);
+});
+test('what waits for each person', () => {
+  const requests = {
+    leaves: [{ id: 'a', employee_id: 'arun' }, { id: 'b', employee_id: 'bala' }, { id: 'c', employee_id: 'chitra' }],
+    waiting: [{ id: 'a', waits_for: 'outlet', can_review: true }, { id: 'b', waits_for: 'payroll', can_review: false }, { id: 'c', waits_for: 'outlet', can_review: false }] as LeaveWaiting[],
+    ots: [{ employee_id: 'arun' }, { employee_id: 'bala' }],
+    marks: [{ employee_id: 'arun' }],
+  };
+  expect(waitingForMe(['manager'], null, requests)).toEqual({ leave: 1, ot: 0, marks: 0 });
+  expect(waitingForMe(['supervisor'], null, requests)).toEqual({ leave: 1, ot: 0, marks: 1 });
+  expect(waitingForMe(['supervisor'], 'arun', requests)).toEqual({ leave: 1, ot: 0, marks: 0 });
+  expect(waitingForMe(['payroll'], 'bala', requests)).toEqual({ leave: 1, ot: 1, marks: 1 });   // both steps are theirs for a, b is their own
+  expect(waitingForMe(['front_desk'], null, requests)).toEqual({ leave: 0, ot: 0, marks: 0 });
+});
+test('the note about waiting requests', () => {
+  expect(waitingText({ leave: 1, ot: 0, marks: 0 })).toBe('1 leave request');
+  expect(waitingText({ leave: 2, ot: 1, marks: 0 })).toBe('2 leave requests and 1 overtime request');
+  expect(waitingText({ leave: 1, ot: 2, marks: 3 })).toBe('1 leave request, 2 overtime requests and 3 marks to check');
+  expect(waitingText({ leave: 0, ot: 0, marks: 0 })).toBeNull();
 });

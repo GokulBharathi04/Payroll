@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { EmployeeLink, Organisation, Outlet, Role } from './types';
 import type { OrgAccess } from './access';
+import type { WaitingForMe } from './attendance';
 
 // The signed-in person's current organisation, their roles in it and its outlets.
 export type OrgContextValue = {
@@ -13,6 +14,8 @@ export type OrgContextValue = {
   outlets: Outlet[];
   switchOrg: (id: string) => void;
   reloadOrg: () => Promise<void>;
+  waiting: WaitingForMe | null;          // requests this person can answer; null until known
+  reloadWaiting: () => Promise<void>;
 };
 
 const OrgContext = createContext<OrgContextValue | null>(null);

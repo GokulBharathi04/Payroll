@@ -48,8 +48,43 @@ export function leaveStep(l: LeaveState, waitsFor: LeaveWaiting['waits_for'] | u
 export const canChangeLeave = (l: LeaveState) =>
   l.status === 'approved' || (l.status === 'rejected' && (l.outlet_step === 'approved' || l.outlet_step === 'not_needed'));
 
-export const loadLeaveWaiting = async (orgId: string) =>
-  new Map((await run<LeaveWaiting[]>(sb.rpc('leave_waiting', { p_organisation_id: orgId }))).map(w => [w.id, w]));
+const leaveWaiting = (orgId: string) => run<LeaveWaiting[]>(sb.rpc('leave_waiting', { p_organisation_id: orgId }));
+export const loadLeaveWaiting = async (orgId: string) => new Map((await leaveWaiting(orgId)).map(w => [w.id, w]));
+
+// How many requests and marks the signed-in person can answer now, for the menu and the home page. Nobody answers their own.
+export type WaitingForMe = { leave: number; ot: number; marks: number };
+type OpenRequests = {
+  leaves: Pick<LeaveRequest, 'id' | 'employee_id'>[]; waiting: LeaveWaiting[]; ots: Pick<OtRequest, 'employee_id'>[]; marks: Pick<Mark, 'employee_id'>[];
+};
+export function waitingForMe(roles: Role[], myEmployeeId: string | null, r: OpenRequests): WaitingForMe {
+  const notMine = (x: { employee_id: string }) => x.employee_id !== myEmployeeId;
+  const payroll = canRunPayroll(roles);
+  const answer = new Set(r.waiting.filter(w => w.can_review || (payroll && w.waits_for === 'payroll')).map(w => w.id));
+  return {
+    leave: canSeeAttendance(roles) ? r.leaves.filter(l => answer.has(l.id) && (!payroll || notMine(l))).length : 0,
+    ot: payroll ? r.ots.filter(notMine).length : 0,
+    marks: canFixAttendance(roles) ? r.marks.filter(notMine).length : 0,
+  };
+}
+export const waitingTotal = (w: WaitingForMe) => w.leave + w.ot + w.marks;
+export function waitingText(w: WaitingForMe): string | null {
+  const parts = [
+    w.leave && `${w.leave} leave request${w.leave === 1 ? '' : 's'}`,
+    w.ot && `${w.ot} overtime request${w.ot === 1 ? '' : 's'}`,
+    w.marks && `${w.marks} mark${w.marks === 1 ? '' : 's'} to check`,
+  ].filter(Boolean);
+  return parts.length === 0 ? null : parts.length === 1 ? String(parts[0]) : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+export async function loadWaitingForMe(orgId: string, roles: Role[], myEmployeeId: string | null): Promise<WaitingForMe> {
+  if (!canSeeAttendance(roles)) return { leave: 0, ot: 0, marks: 0 };
+  const [leaves, waiting, ots, marks] = await Promise.all([
+    run<OpenRequests['leaves']>(sb.from('leave_requests').select('id, employee_id').eq('organisation_id', orgId).eq('status', 'requested')),
+    leaveWaiting(orgId),
+    run<OpenRequests['ots']>(sb.from('ot_requests').select('employee_id').eq('organisation_id', orgId).eq('status', 'requested')),
+    run<OpenRequests['marks']>(sb.from('attendance_marks').select('employee_id').eq('organisation_id', orgId).eq('review_status', 'needs_review')),
+  ]);
+  return waitingForMe(roles, myEmployeeId, { leaves, waiting, ots, marks });
+}
 
 export const STATUS: Record<DayStatus, { label: string; short: string; tone: Tone }> = {
   present: { label: 'Present', short: 'P', tone: 'green' },

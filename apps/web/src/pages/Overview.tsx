@@ -8,6 +8,7 @@ import { withInsurance, type OutletCost } from '../lib/insurance';
 import type { Employee, Payslip, PayrollRun } from '../lib/types';
 import { Badge, Button, DataTable, ErrorNote, Loading, Notice, PageHeader, Section, Select, Stat, StatusBadge, useToast } from '../components/ui';
 import { OwnerCloseNotice } from './ChitClosing';
+import WaitingNote from '../components/Waiting';
 import Reminders from '../components/Reminders';
 import { Link, navigate } from '../lib/router';
 
@@ -47,6 +48,7 @@ export default function Overview() {
     <>
       <PageHeader title="Overview" subtitle={org.name} />
       <ErrorNote error={actError} />
+      <WaitingNote />
       <OwnerCloseNotice />
       {(employee || roles.includes('supervisor') || roles.includes('owner')) && <div className="mb-4"><Reminders employee={!!employee} supervisor={roles.includes('supervisor')} owner={roles.includes('owner')} /></div>}
 

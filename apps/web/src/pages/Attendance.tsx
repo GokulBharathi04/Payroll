@@ -7,13 +7,14 @@ import { addDays, fmtDate, fmtMoney, fmtNum, todayInIndia, toNum } from '../lib/
 import { downloadCsv, fmtMonth } from '../lib/payroll';
 import {
   attendanceTabs, canFixAttendance, dayLabel, fmtClock, fmtMinutes, indiaTime, leaveStep, loadDays, loadStaff, monthDays, needsAttention, REVIEW_REASONS,
-  shiftLabel, STATUS, unpaidDays, WEEKDAYS, weekday, workTimes, type AttendanceDay, type AttendanceTab, type DayStatus, type LeaveRequest, type LeaveWaiting, type Mark, type Shift, type StaffMember,
+  shiftLabel, STATUS, unpaidDays, waitingTotal, WEEKDAYS, weekday, workTimes, type AttendanceDay, type AttendanceTab, type DayStatus, type LeaveRequest, type LeaveWaiting, type Mark, type Shift, type StaffMember,
 } from '../lib/attendance';
 import { canRunPayroll } from '../lib/access';
 import { useAttendancePhoto } from '../lib/marking';
 import AttendanceRequests from './AttendanceRequests';
 import AttendancePlan from './AttendancePlan';
 import AttendancePins from './AttendancePins';
+import { WaitingCount } from '../components/Waiting';
 import { Badge, Button, cx, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, Notice, PageHeader, Section, Select, useToast } from '../components/ui';
 
 export function MonthPicker({ value, onChange }: { value: string; onChange: (m: string) => void }) {
@@ -51,7 +52,7 @@ export function OutletPicker({ staff, value, onChange }: { staff: StaffMember[];
 }
 
 export default function Attendance({ tab }: { tab?: string }) {
-  const { roles } = useOrg();
+  const { roles, waiting } = useOrg();
   const tabs = attendanceTabs(roles);
   const current: AttendanceTab = tabs.find(t => t.id === tab)?.id ?? 'today';
   return (
@@ -60,7 +61,7 @@ export default function Attendance({ tab }: { tab?: string }) {
       <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map(t => (
           <Link key={t.id} to={t.id === 'today' ? '/attendance' : `/attendance/${t.id}`}
-            className={cx('border-b-2 px-3 py-2 text-sm whitespace-nowrap', t.id === current ? 'border-teal font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>{t.label}</Link>
+            className={cx('border-b-2 px-3 py-2 text-sm whitespace-nowrap', t.id === current ? 'border-teal font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>{t.label}{t.id === 'requests' && <WaitingCount n={waiting ? waitingTotal(waiting) : 0} />}</Link>
         ))}
       </nav>
       {current === 'today' && <DayView />}

@@ -6,6 +6,7 @@ import { OrgProvider, type OrgContextValue } from './lib/org';
 import type { EmployeeLink, MemberRow, Outlet } from './lib/types';
 import { ROLE_LABELS, canRunDesk, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
 import { ATTENDANCE_MENU, DESK_MENU, employeeMenu } from './lib/employee';
+import { WaitingCount } from './components/Waiting';
 import { Button, Loading, ToastProvider, cx } from './components/ui';
 import { loginGate, type LoginGate } from './lib/loginGate';
 import { forgetReminders, listenForReminders, refreshReminders, signOut } from './lib/reminders';
@@ -36,7 +37,8 @@ import Bonuses from './pages/Bonuses';
 import BonusRoundPage from './pages/BonusRound';
 import Insurance, { PolicyPage } from './pages/Insurance';
 import OutletPhone from './pages/OutletPhone';
-import { canSeeAttendance } from './lib/attendance';
+import { canSeeAttendance, loadWaitingForMe, waitingTotal } from './lib/attendance';
+import { useLoad } from './lib/hooks';
 
 listenForReminders();
 
@@ -133,7 +135,7 @@ function SignedIn({ session }: { session: Session }) {
   const current = access.find(a => a.org.id === orgId) ?? access[0];
   if (!current) return <Onboarding onCreated={id => { writeOrgKey(id); setOrgId(id); void load(); }} />;
 
-  const value: OrgContextValue = {
+  const value: Omit<OrgContextValue, 'waiting' | 'reloadWaiting'> = {
     userId: session.user.id,
     userEmail: session.user.email ?? '',
     org: current.org,
@@ -144,11 +146,15 @@ function SignedIn({ session }: { session: Session }) {
     switchOrg: id => { writeOrgKey(id); setOrgId(id); },
     reloadOrg: load,
   };
-  return (
-    <OrgProvider value={value}>
-      {current.roles.includes('device') ? <OutletPhone /> : <Shell value={value} />}
-    </OrgProvider>
-  );
+  return <WithWaiting key={current.org.id} value={value} />;
+}
+
+// Counts what waits for this person again on every screen they open. If that fails, the screens work without the count.
+function WithWaiting({ value: v }: { value: Omit<OrgContextValue, 'waiting' | 'reloadWaiting'> }) {
+  const route = useRoute();
+  const { data: waiting, reload: reloadWaiting } = useLoad(() => loadWaitingForMe(v.org.id, v.roles, v.employee?.id ?? null), [v.org.id, v.roles, v.employee?.id, route.path]);
+  const value = { ...v, waiting, reloadWaiting };
+  return <OrgProvider value={value}>{v.roles.includes('device') ? <OutletPhone /> : <Shell value={value} />}</OrgProvider>;
 }
 
 const NAV = [
@@ -204,14 +210,14 @@ function Shell({ value }: { value: OrgContextValue }) {
             <div className="text-xs text-white/60">{value.org.name}</div>
           </div>
           <button type="button" className="rounded px-2 py-1 text-sm ring-1 ring-white/30 md:hidden" onClick={() => setMenuOpen(o => !o)}>
-            Menu
+            Menu{!menuOpen && <WaitingCount n={value.waiting ? waitingTotal(value.waiting) : 0} />}
           </button>
         </div>
         <nav className={cx('flex-col gap-0.5 px-2 pb-3 md:flex', menuOpen ? 'flex' : 'hidden')}>
           {nav.map(n => (
             <Link key={n.to} to={n.to}
               className={cx('rounded-md px-3 py-2 text-sm', n.match(route.path) ? 'bg-white/15 font-medium' : 'text-white/80 hover:bg-white/10')}>
-              {n.label}
+              {n.label}{n.to === ATTENDANCE_MENU.to && <WaitingCount n={value.waiting ? waitingTotal(value.waiting) : 0} />}
             </Link>
           ))}
           <div className="mt-4 border-t border-white/15 px-3 pt-3 text-xs text-white/60">

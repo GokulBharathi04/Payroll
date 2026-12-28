@@ -121,6 +121,8 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   out who can take it each time; nobody (no manager or supervisor there, or one of them is asking) means payroll decides alone.
   Payroll can refuse or cancel before the outlet answers, never approve. `record_leave` stays one step, but not for days
   the outlet refused. A waiting request follows a transfer (`private.leave_moved`).
+- What the signed-in person can answer now is counted on every screen change (`waitingForMe`, `loadWaitingForMe`) and shown on Home, Overview, the
+  menu and the Requests tab; keep new kinds of request in that count.
 - Last month's attendance can be changed until the 15th (`PR001`, `PR002`), and never once that person's payroll is approved.
 - Overtime is on payslips only with `ot_in_payroll`; otherwise it is paid from `overtime_report`.
 - Photos: private bucket `attendance-photos`, `<organisation_id>/<employee_id>/<yyyy-mm>/<uuid>.jpg`, needs the employee's
