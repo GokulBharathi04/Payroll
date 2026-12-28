@@ -15,7 +15,12 @@ function fake(list: Reminder[], answers: Record<string, 'sent' | 'gone' | Error>
     const a = answers[r.address] ?? 'sent';
     return a instanceof Error ? Promise.reject(a) : Promise.resolve(a);
   };
+  const prepared: string[] = [];
   const deps: Deps = {
+    prepare: (token) => {
+      prepared.push(token);
+      return token === TOKEN ? Promise.resolve() : Promise.reject({ code: '42501', message: 'Not allowed' });
+    },
     take: (token) => token === TOKEN ? Promise.resolve(list) : Promise.reject({ code: '42501', message: 'Not allowed' }),
     android: send('android'),
     web: send('web'),
@@ -27,7 +32,7 @@ function fake(list: Reminder[], answers: Record<string, 'sent' | 'gone' | Error>
       errors.push(m);
     },
   };
-  return { deps, tried, reports, errors };
+  return { deps, prepared, tried, reports, errors };
 }
 
 Deno.test('sends to phones and browsers', async () => {
@@ -55,6 +60,7 @@ Deno.test('nothing to send', async () => {
   const f = fake([]);
   assertEquals(await handle({ token: TOKEN }, f.deps), { status: 200, body: { sent: 0, failed: 0 } });
   assertEquals(f.reports, []);
+  assertEquals(f.prepared, [TOKEN]); // the first call makes the keys, with nothing to send
 });
 
 Deno.test('many at once go in groups', async () => {

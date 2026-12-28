@@ -120,6 +120,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   `send-reminders` Edge Function with a job token, only when something waits. People turn them on per phone or browser
   (`save_reminder_target`; addresses are in `private.reminder_targets`, never readable). Kinds: `mark_in`, `mark_in_late`,
   `mark_out`, `staff_late` (supervisors), `ot_decided`. No chit reminders: employees don't see chits. The app only offers them on Android
+  (Firebase secret `FCM_SERVICE_ACCOUNT`; browsers use a key pair the function makes, `vapid_keys` in `private.app_settings`)
   when built with `GOOGLE_SERVICES_JSON` (`VITE_ANDROID_PUSH`): registering without it closes the app.
 - `private.mark_time()` is the clock for marks; tests replace it. In SQL, `least`/`greatest` ignore nulls: guard them.
 

@@ -91,12 +91,11 @@ People turn reminders on themselves, on Home. Setting them up in a project takes
 
 1. A free Firebase project with an Android app named `com.pickurpixel.payroll`. Its `google-services.json` goes in the
    repository secret `GOOGLE_SERVICES_JSON`; the app is built without reminders until it is there.
-2. The Edge Function secrets `FCM_SERVICE_ACCOUNT` (the whole JSON of a Firebase service account key) and `VAPID_KEYS`
-   (`{"publicKey":"...","privateKey":"..."}` from `npx web-push generate-vapid-keys --json`, for browsers).
-3. `send-reminders` deployed without JWT checks, `functions_url` set as for photos, and the public key for browsers:
-   `insert into private.app_settings values ('vapid_public_key', '<publicKey>');`
+2. The Edge Function secret `FCM_SERVICE_ACCOUNT` (the whole JSON of a Firebase service account key).
+3. `send-reminders` deployed without JWT checks, and `functions_url` set as for photos.
 
-New `VAPID_KEYS` mean everybody with a browser has to turn reminders on again.
+Browsers work without Firebase. Within 5 minutes the function makes a key pair for them and keeps it in
+`private.app_settings` (`vapid_keys`). If that row is deleted, everybody using a browser has to turn reminders on again.
 
 ### Release to Google Play
 

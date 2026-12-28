@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { type Deps, handle, type Reminder } from './handler.ts';
-import { androidSender, webSender } from './push.ts';
+import { androidSender, type Keys, newKeys, webSender } from './push.ts';
 
 // Sends the reminders that are due to phones and browsers. Called by private.send_reminders.
 Deno.serve(async (req) => {
@@ -14,14 +14,23 @@ Deno.serve(async (req) => {
   }
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
+  let keys: Keys | undefined;
+  const askKeys = async (args: { p_token: string; p_new?: Keys }) => {
+    const { data, error } = await admin.rpc('admin_browser_keys', args);
+    if (error) throw error;
+    return (data ?? undefined) as Keys | undefined;
+  };
   const deps: Deps = {
+    async prepare(token) {
+      keys = await askKeys({ p_token: token }) ?? await askKeys({ p_token: token, p_new: newKeys() });
+    },
     async take(token) {
       const { data, error } = await admin.rpc('admin_take_reminders', { p_token: token });
       if (error) throw error;
       return data as Reminder[];
     },
     android: androidSender(Deno.env.get('FCM_SERVICE_ACCOUNT'), fetch),
-    web: webSender(Deno.env.get('VAPID_KEYS'), url, fetch),
+    web: webSender(() => keys, url, fetch),
     async report(token, taken, sent, gone) {
       const { error } = await admin.rpc('admin_reminders_sent', { p_token: token, p_taken: taken, p_sent: sent, p_gone: gone });
       if (error) throw error;

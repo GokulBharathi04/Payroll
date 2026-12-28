@@ -12,6 +12,8 @@ export type Reminder = {
 export type Send = (r: Reminder) => Promise<'sent' | 'gone'>;
 
 export type Deps = {
+  // Loads the keys for browsers, and makes them the first time. Throws like take.
+  prepare(token: string): Promise<void>;
   // What is waiting, one for each device. Taken once. Throws { message, code } when the token is refused.
   take(token: string): Promise<Reminder[]>;
   android: Send;
@@ -29,6 +31,7 @@ export async function handle(body: unknown, deps: Deps): Promise<Result> {
   const token = body && typeof body === 'object' ? (body as { token?: unknown }).token : undefined;
   if (typeof token !== 'string' || !UUID.test(token)) return { status: 400, body: { error: 'Send the token' } };
   try {
+    await deps.prepare(token);
     const list = await deps.take(token);
     if (list.length === 0) return { status: 200, body: { sent: 0, failed: 0 } };
     const sent = new Set<string>();

@@ -82,10 +82,10 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from private.reminder_targets where address = p_address and user_id = (select auth.uid()));
 $$;
 
--- The public key a browser needs to accept reminders from this project. Empty until it is set up.
+-- The public key a browser needs to accept reminders from this project. Empty until send-reminders has made the pair.
 create function public.reminder_key()
 returns text language sql stable security definer set search_path = '' as $$
-  select s.value from private.app_settings s where s.key = 'vapid_public_key';
+  select s.value::jsonb ->> 'publicKey' from private.app_settings s where s.key = 'vapid_keys';
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -181,7 +181,9 @@ declare
 begin
   if v_url is null then return null; end if;
   perform private.queue_reminders();
-  if not exists (select 1 from private.reminders r where r.status = 'waiting' and r.created_at > private.mark_time() - interval '15 minutes') then
+  -- the first call makes the keys for browsers
+  if exists (select 1 from private.app_settings s where s.key = 'vapid_keys')
+     and not exists (select 1 from private.reminders r where r.status = 'waiting' and r.created_at > private.mark_time() - interval '15 minutes') then
     return null;
   end if;
   delete from private.job_tokens where created_at < now() - interval '10 minutes';
@@ -193,6 +195,17 @@ select cron.schedule('payroll-send-reminders', '*/5 * * * *', 'select private.se
 -- ---------------------------------------------------------------------------
 -- For the Edge Function
 -- ---------------------------------------------------------------------------
+-- The key pair that proves to browsers' push services who is sending. The function makes it once and nobody else sees it.
+create function public.admin_browser_keys(p_token uuid, p_new jsonb default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.check_job_token(p_token, 'reminders');
+  if p_new ->> 'publicKey' <> '' and p_new ->> 'privateKey' <> '' then
+    insert into private.app_settings (key, value) values ('vapid_keys', p_new::text) on conflict (key) do nothing;
+  end if;
+  return (select s.value::jsonb from private.app_settings s where s.key = 'vapid_keys');
+end $$;
+
 -- Hands over what waits, one entry for each device, as one array: the API cuts lists at 1,000 rows. Taken before it is sent: better missed than sent twice.
 create function public.admin_take_reminders(p_token uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -226,5 +239,5 @@ revoke execute on function public.save_reminder_target(text, text, jsonb), publi
   public.reminder_key() from public, anon;
 grant execute on function public.save_reminder_target(text, text, jsonb), public.remove_reminder_target(text), public.has_reminder_target(text),
   public.reminder_key() to authenticated;
-revoke execute on function public.admin_take_reminders(uuid), public.admin_reminders_sent(uuid, uuid[], uuid[], text[]) from public, anon, authenticated;
-grant execute on function public.admin_take_reminders(uuid), public.admin_reminders_sent(uuid, uuid[], uuid[], text[]) to service_role;
+revoke execute on function public.admin_browser_keys(uuid, jsonb), public.admin_take_reminders(uuid), public.admin_reminders_sent(uuid, uuid[], uuid[], text[]) from public, anon, authenticated;
+grant execute on function public.admin_browser_keys(uuid, jsonb), public.admin_take_reminders(uuid), public.admin_reminders_sent(uuid, uuid[], uuid[], text[]) to service_role;

@@ -177,6 +177,21 @@ select is(pg_temp.tick('2027-03-19 11:15'), '5 ot_decided', 'approved again: the
 update private.reminders set status = 'sent';
 insert into private.app_settings (key, value) values ('functions_url', 'http://127.0.0.1:9') on conflict (key) do update set value = excluded.value;
 select pg_temp.now_is('2027-03-19 11:20');
+delete from private.app_settings where key = 'vapid_keys';
+select is(public.reminder_key(), null, 'no key for browsers yet');
+select ok(private.send_reminders() is not null, 'so the function is called to make one');
+select set_config('test.token', (select token::text from private.job_tokens where job = 'reminders'), true);
+set local role service_role;
+select throws_ok($$ select public.admin_browser_keys(gen_random_uuid()) $$, '42501', null, 'a wrong token gets no keys');
+select is(public.admin_browser_keys(pg_temp.v('token')), null, 'none yet');
+select is(public.admin_browser_keys(pg_temp.v('token'), '{"publicKey":"BPublic","privateKey":"P"}'), '{"publicKey":"BPublic","privateKey":"P"}', 'the first pair is kept');
+select is(public.admin_browser_keys(pg_temp.v('token'), '{"publicKey":"BOther","privateKey":"O"}'), '{"publicKey":"BPublic","privateKey":"P"}', 'and never replaced');
+set local role authenticated;
+select is(public.reminder_key(), 'BPublic', 'a browser gets the public one');
+select throws_ok($$ select public.admin_browser_keys(gen_random_uuid()) $$, '42501', null, 'people can''t ask for the pair');
+select throws_ok($$ select * from private.app_settings $$, '42501', null, 'nor read it');
+reset role;
+delete from private.job_tokens;
 select is(private.send_reminders(), null, 'nothing due: nobody is called');
 select pg_temp.now_is('2027-03-22 08:50');
 select ok(private.send_reminders() is not null, 'the function is called');
@@ -223,10 +238,6 @@ select ok(not public.has_reminder_target('token-suresh-0123456789'), 'turned off
 select public.save_reminder_target('android', 'token-many-012345678-' || n) from generate_series(1, 12) n;
 reset role;
 select is((select count(*)::int from private.reminder_targets where user_id = pg_temp.u(6)), 10, 'at most ten devices');
-insert into private.app_settings (key, value) values ('vapid_public_key', 'BPublic') on conflict (key) do update set value = excluded.value;
-set local role authenticated;
-select is(public.reminder_key(), 'BPublic', 'the key a browser needs');
-reset role;
 
 select * from finish();
 rollback;

@@ -49,7 +49,7 @@
 ### Task 2: Sending (`supabase/functions/send-reminders/`)
 
 - [ ] Tests first: both platforms, one failing device, a gone device, a wrong token, missing secrets.
-- [ ] Secrets: `FCM_SERVICE_ACCOUNT` (Firebase JSON), `VAPID_KEYS` (`{"publicKey","privateKey"}`). `private.app_settings.vapid_public_key` holds the public one for browsers.
+- [ ] Secret: `FCM_SERVICE_ACCOUNT` (Firebase JSON). The function makes the browsers' key pair itself on its first call (`admin_browser_keys`, kept in `private.app_settings`), so nobody has to copy a private key.
 
 ### Task 3: The app (`apps/web/src/lib/reminders.ts`, `components/Reminders.tsx`, `public/sw.js`, `public/manifest.webmanifest`)
 

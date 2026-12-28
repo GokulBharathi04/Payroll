@@ -1,8 +1,7 @@
 import { deepStrictEqual, ok, rejects } from 'node:assert/strict';
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
-import webpush from 'web-push';
 import type { Reminder } from './handler.ts';
-import { androidSender, webSender } from './push.ts';
+import { androidSender, newKeys, webSender } from './push.ts';
 
 const reminder: Reminder = { id: 'r1', platform: 'android', address: 'phone-1', web_keys: null, title: 'Your shift starts at 9:00 am', body: 'Mark in', path: '/' };
 type Call = { url: string; init: RequestInit };
@@ -71,11 +70,11 @@ const ecdh = createECDH('prime256v1');
 ecdh.generateKeys();
 const auth = randomBytes(16);
 const web: Reminder = { ...reminder, platform: 'web', address: 'https://fcm.googleapis.com/fcm/send/abc', web_keys: { p256dh: b64url(ecdh.getPublicKey()), auth: b64url(auth) } };
-const keys = webpush.generateVAPIDKeys();
+const keys = newKeys();
 
 Deno.test('browser: the browser can read the message', async () => {
   const f = fetcher(() => new Response(null, { status: 201 }));
-  deepStrictEqual(await webSender(JSON.stringify(keys), 'https://payroll.example', f.fetch)(web), 'sent');
+  deepStrictEqual(await webSender(() => keys, 'https://payroll.example', f.fetch)(web), 'sent');
   const { url, init } = f.calls[0];
   const headers = init.headers as Record<string, string>;
   deepStrictEqual([url, headers.TTL, headers.Urgency, headers['Content-Encoding']], [web.address, '900', 'high', 'aes128gcm']);
@@ -91,16 +90,15 @@ Deno.test('browser: the browser can read the message', async () => {
 });
 
 Deno.test('browser: gone, failing, and not set up', async () => {
-  const to = (status: number) => webSender(JSON.stringify(keys), 'https://payroll.example', fetcher(() => new Response(null, { status })).fetch)(web);
+  const to = (status: number) => webSender(() => keys, 'https://payroll.example', fetcher(() => new Response(null, { status })).fetch)(web);
   deepStrictEqual([await to(404), await to(410)], ['gone', 'gone']);
   await rejects(to(429), { message: 'The push service answered 429' });
-  await rejects(webSender(undefined, 'https://payroll.example', fetch)(web), { message: 'VAPID_KEYS is not set' });
-  await rejects(webSender('x', 'https://payroll.example', fetch)(web), { message: 'VAPID_KEYS is not a pair of keys' });
-  await rejects(webSender(JSON.stringify(keys), 'http://not-secure.example', fetch)(web), /^Error: VAPID_KEYS or its subject is wrong/);
+  await rejects(webSender(() => undefined, 'https://payroll.example', fetch)(web), { message: 'There are no keys for browsers' });
+  await rejects(webSender(() => keys, 'http://not-secure.example', fetch)(web), /^Error: The pair of keys or its subject is wrong/);
 });
 
 Deno.test('a network error doesn\'t show the address', async () => {
   const broken = ((url: string) => Promise.reject(new TypeError(`error sending request for url (${url})`))) as unknown as typeof fetch;
-  await rejects(webSender(JSON.stringify(keys), 'https://payroll.example', broken)(web), { message: 'The push service can\'t be reached' });
+  await rejects(webSender(() => keys, 'https://payroll.example', broken)(web), { message: 'The push service can\'t be reached' });
   await rejects(androidSender(account, broken)(reminder), { message: 'Google sign-in can\'t be reached' });
 });

@@ -72,21 +72,23 @@ export function androidSender(secret: string | undefined, fetcher: typeof fetch)
   };
 }
 
-// Browsers. `secret`: {"publicKey","privateKey"}. `subject`: who is sending, as the push services ask.
-export function webSender(secret: string | undefined, subject: string, fetcher: typeof fetch): Send {
+export type Keys = { publicKey: string; privateKey: string };
+export const newKeys = (): Keys => webpush.generateVAPIDKeys();
+
+// Browsers. `keys`: this project's pair. `subject`: who is sending, as the push services ask.
+export function webSender(keys: () => Keys | undefined, subject: string, fetcher: typeof fetch): Send {
   return async (r) => {
-    if (!secret) throw new Error('VAPID_KEYS is not set');
+    const pair = keys();
+    if (!pair) throw new Error('There are no keys for browsers');
     let request;
     try {
-      const { publicKey, privateKey } = JSON.parse(secret);
       request = webpush.generateRequestDetails(
         { endpoint: r.address, keys: r.web_keys! },
         JSON.stringify({ title: r.title, body: r.body, path: r.path }),
-        { vapidDetails: { subject, publicKey, privateKey }, TTL: KEEP_SECONDS, urgency: 'high', contentEncoding: 'aes128gcm' },
+        { vapidDetails: { subject, ...pair }, TTL: KEEP_SECONDS, urgency: 'high', contentEncoding: 'aes128gcm' },
       );
     } catch (e) {
-      if (e instanceof SyntaxError) throw new Error('VAPID_KEYS is not a pair of keys');
-      if (/vapid/i.test((e as Error).message)) throw new Error(`VAPID_KEYS or its subject is wrong: ${(e as Error).message}`);
+      if (/vapid/i.test((e as Error).message)) throw new Error(`The pair of keys or its subject is wrong: ${(e as Error).message}`);
       throw new Error('This browser\'s keys can\'t be used');
     }
     const headers: Record<string, string> = {};
