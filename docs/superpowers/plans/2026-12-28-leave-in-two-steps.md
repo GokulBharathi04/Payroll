@@ -39,7 +39,7 @@
 
 ## Tasks
 
-### Task 1: Database (`supabase/migrations/20261228170000_leave_steps.sql`, `supabase/tests/database/leave_steps.test.sql`)
+### Task 1: Database (`supabase/migrations/20261228163935_leave_steps.sql`, `supabase/tests/database/leave_steps.test.sql`)
 
 - [ ] Tests first, for every decision and review focus line; update `attendance.test.sql` where the owner decided directly.
 - [ ] Columns `outlet_step text ('waiting' | 'approved' | 'refused' | 'not_needed')`, `outlet_step_by`, `outlet_step_at`, `outlet_step_note`.
