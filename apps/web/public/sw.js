@@ -8,7 +8,8 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
   const { path } = event.notification.data || {};
   event.waitUntil((async () => {
-    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find(c => c.url.startsWith(self.registration.scope));
+    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+      .find(c => ['', 'index.html'].some(p => c.url.split(/[?#]/)[0] === self.registration.scope + p));   // not the privacy page
     if (open) {
       open.postMessage({ path });
       return open.focus();

@@ -1,5 +1,5 @@
 import { PushNotifications } from '@capacitor/push-notifications';
-import { isNativeApp } from './platform';
+import { BUILT_WITH_FIREBASE, isNativeApp } from './platform';
 import { navigate } from './router';
 import { run, sb } from './supabase';
 
@@ -9,10 +9,11 @@ export type ReminderPlace = 'android' | 'web' | 'home_screen' | 'none';
 export type ReminderState = 'on' | 'off' | 'blocked' | 'home_screen' | 'none';
 
 // androidPush: the app was built with Firebase settings. Asking for a phone's address without them closes the app.
-export function reminderPlace(p: { native: boolean; androidPush: boolean; webPush: boolean; userAgent: string }): ReminderPlace {
+export function reminderPlace(p: { native: boolean; androidPush: boolean; webPush: boolean; userAgent: string; touch: boolean }): ReminderPlace {
   if (p.native) return p.androidPush ? 'android' : 'none';
   if (p.webPush) return 'web';
-  return /iPhone|iPad|iPod/.test(p.userAgent) ? 'home_screen' : 'none';
+  // newer iPads say they are a Mac, but no Mac has a touch screen
+  return /iPhone|iPad|iPod/.test(p.userAgent) || (/Macintosh/.test(p.userAgent) && p.touch) ? 'home_screen' : 'none';
 }
 
 export function tapPath(data: unknown): string {
@@ -24,12 +25,12 @@ export function keyBytes(key: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 }
 
-const env = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {});
 const place = () => reminderPlace({
   native: isNativeApp(),
-  androidPush: env.VITE_ANDROID_PUSH === 'true',
+  androidPush: BUILT_WITH_FIREBASE,
   webPush: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
   userAgent: navigator.userAgent,
+  touch: navigator.maxTouchPoints > 1,
 });
 
 const has = (address: string) => run<boolean>(sb.rpc('has_reminder_target', { p_address: address }));
@@ -42,22 +43,32 @@ const writeAddress = (a: string | null) => {
   try { if (a) localStorage.setItem(ADDRESS_KEY, a); else localStorage.removeItem(ADDRESS_KEY); } catch { /* private window */ }
 };
 
+// The phone tells its address after we ask, sometimes twice, and again when Firebase changes it. One listener for the
+// whole time the app is open: Capacitor keeps what nobody heard and would hand an old address to a later listener.
+let waiting: { done: (address: string) => void; fail: (e: Error) => void } | null = null;
+function heardAddress(address: string) {
+  if (waiting) { waiting.done(address); return; }
+  const old = readAddress();
+  if (old && old !== address) void saveAddress(address).catch(() => { /* tried again when the app is opened */ });
+}
+
 async function phoneAddress(): Promise<string> {
-  let done: (v: string) => void = () => {};
-  let fail: (e: Error) => void = () => {};
-  const answer = new Promise<string>((resolve, reject) => { done = resolve; fail = reject; });
-  const timer = setTimeout(() => fail(new Error('This phone didn’t answer. Check your connection and try again.')), 20000);
-  const listeners = await Promise.all([
-    PushNotifications.addListener('registration', t => done(t.value)),
-    PushNotifications.addListener('registrationError', () => fail(new Error('This phone can’t get reminders. Check your connection and that Google Play services is up to date.'))),
-  ]);
+  const answer = new Promise<string>((done, fail) => { waiting = { done, fail }; });
+  const timer = setTimeout(() => waiting?.fail(new Error('This phone didn’t answer. Check your connection and try again.')), 20000);
   try {
     await PushNotifications.register();
     return await answer;
   } finally {
     clearTimeout(timer);
-    for (const l of listeners) void l.remove();
+    waiting = null;
   }
+}
+
+async function saveAddress(address: string): Promise<void> {
+  const old = readAddress();
+  await run(sb.rpc('save_reminder_target', { p_platform: 'android', p_address: address }));
+  writeAddress(address);
+  if (old && old !== address) await run(sb.rpc('remove_reminder_target', { p_address: old }));
 }
 
 // ---- Browsers
@@ -67,6 +78,7 @@ export async function reminderState(): Promise<ReminderState> {
   const where = place();
   if (where === 'android') {
     if ((await PushNotifications.checkPermissions()).receive === 'denied') return 'blocked';
+    await refreshing;
     const address = readAddress();
     return address && await has(address) ? 'on' : 'off';
   }
@@ -83,9 +95,7 @@ export async function turnOnReminders(): Promise<void> {
   if (place() === 'android') {
     if ((await PushNotifications.requestPermissions()).receive !== 'granted') throw new Error(REFUSED);
     await PushNotifications.createChannel({ id: 'reminders', name: 'Reminders', importance: 4 });
-    const address = await phoneAddress();
-    await run(sb.rpc('save_reminder_target', { p_platform: 'android', p_address: address }));
-    writeAddress(address);
+    await saveAddress(await phoneAddress());
     return;
   }
   // asked first: browsers want this right after the tap
@@ -117,20 +127,27 @@ export async function forgetReminders(): Promise<void> {
   }
 }
 
-// After signing in: Firebase can give the phone a new address.
-export async function refreshReminders(): Promise<void> {
-  const old = place() === 'android' ? readAddress() : null;
-  if (!old || !await has(old)) return;
-  const address = await phoneAddress();
-  if (address === old) return;
-  await run(sb.rpc('save_reminder_target', { p_platform: 'android', p_address: address }));
-  await run(sb.rpc('remove_reminder_target', { p_address: old }));
-  writeAddress(address);
+// Signs out and stops this person's reminders here first, while they may still do that. Offline it doesn't wait for long.
+export async function signOut(): Promise<void> {
+  await Promise.race([turnOffReminders().catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
+  await sb.auth.signOut();
 }
 
-// Opens the page a tapped reminder is about.
-export function listenForTaps(): void {
+// When the app is opened: Firebase can have changed the address, and the old one may already be gone from the server.
+// Having an address here means this person turned reminders on.
+let refreshing: Promise<void> = Promise.resolve();
+export function refreshReminders(): Promise<void> {
+  if (place() === 'android' && readAddress()) refreshing = phoneAddress().then(saveAddress).catch(() => { /* next time */ });
+  return refreshing;
+}
+
+// Opens the page a tapped reminder is about, and hears the phone's address. Once, when the app starts.
+export function listenForReminders(): void {
   const where = place();
-  if (where === 'android') void PushNotifications.addListener('pushNotificationActionPerformed', a => navigate(tapPath(a.notification.data)));
+  if (where === 'android') {
+    void PushNotifications.addListener('registration', t => heardAddress(t.value));
+    void PushNotifications.addListener('registrationError', () => waiting?.fail(new Error('This phone can’t get reminders. Check your connection and that Google Play services is up to date.')));
+    void PushNotifications.addListener('pushNotificationActionPerformed', a => navigate(tapPath(a.notification.data)));
+  }
   if (where === 'web') navigator.serviceWorker.addEventListener('message', e => navigate(tapPath(e.data)));
 }

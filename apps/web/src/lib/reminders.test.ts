@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reminderPlace, keyBytes, tapPath } from './reminders';
 
-const site = { native: false, androidPush: false, webPush: true, userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/140' };
+const site = { native: false, androidPush: false, webPush: true, userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/140', touch: true };
 
 describe('where reminders work', () => {
   it('works in a browser with push', () => expect(reminderPlace(site)).toBe('web'));
@@ -14,6 +14,9 @@ describe('where reminders work', () => {
     const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) Safari/604.1';
     expect(reminderPlace({ ...site, webPush: false, userAgent: iphone })).toBe('home_screen');
     expect(reminderPlace({ ...site, webPush: true, userAgent: iphone })).toBe('web');
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15';
+    expect(reminderPlace({ ...site, webPush: false, userAgent: mac })).toBe('home_screen');   // an iPad
+    expect(reminderPlace({ ...site, webPush: false, userAgent: mac, touch: false })).toBe('none');
   });
   it('says so when the browser can’t', () => expect(reminderPlace({ ...site, webPush: false })).toBe('none'));
 });

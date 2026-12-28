@@ -98,3 +98,9 @@ Deno.test('browser: gone, failing, and not set up', async () => {
   await rejects(webSender('x', 'https://payroll.example', fetch)(web), { message: 'VAPID_KEYS is not a pair of keys' });
   await rejects(webSender(JSON.stringify(keys), 'http://not-secure.example', fetch)(web), /^Error: VAPID_KEYS or its subject is wrong/);
 });
+
+Deno.test('a network error doesn\'t show the address', async () => {
+  const broken = ((url: string) => Promise.reject(new TypeError(`error sending request for url (${url})`))) as unknown as typeof fetch;
+  await rejects(webSender(JSON.stringify(keys), 'https://payroll.example', broken)(web), { message: 'The push service can\'t be reached' });
+  await rejects(androidSender(account, broken)(reminder), { message: 'Google sign-in can\'t be reached' });
+});

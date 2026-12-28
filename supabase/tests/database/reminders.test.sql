@@ -169,7 +169,9 @@ select results_eq($$ select title, body, path from private.reminders where kind 
   $$ values ('Overtime approved', '60 minutes on 18 Mar 2027', '/my/attendance') $$, 'what it says');
 update public.ot_requests set status = 'rejected', decided_minutes = null, decided_at = '2027-03-19 11:06+05:30' where id = 'f5000000-0000-0000-0000-0000000000a1';
 select is(pg_temp.tick('2027-03-19 11:10'), '5 ot_decided', 'a changed decision is told');
-select is(pg_temp.tick('2027-03-19 11:15'), null, 'once');
+select is(pg_temp.tick('2027-03-19 11:11'), null, 'once');
+update public.ot_requests set status = 'approved', decided_minutes = 90, decided_at = '2027-03-19 11:12+05:30' where id = 'f5000000-0000-0000-0000-0000000000a1';
+select is(pg_temp.tick('2027-03-19 11:15'), '5 ot_decided', 'approved again: the last message is the right one');
 
 -- ---------------------------------------------------------------- sending
 update private.reminders set status = 'sent';
@@ -181,10 +183,10 @@ select ok(private.send_reminders() is not null, 'the function is called');
 select set_config('test.token', (select token::text from private.job_tokens where job = 'reminders'), true);
 set local role service_role;
 select throws_ok($$ select * from public.admin_take_reminders(gen_random_uuid()) $$, '42501', null, 'a wrong token');
-select results_eq($$ select platform, address, web_keys ->> 'auth', title from public.admin_take_reminders(pg_temp.v('token')) order by address $$,
+select results_eq($$ select x ->> 'platform', x ->> 'address', x -> 'web_keys' ->> 'auth', x ->> 'title' from jsonb_array_elements(public.admin_take_reminders(pg_temp.v('token'))) x order by x ->> 'address' $$,
   $$ values ('web', 'https://fcm.googleapis.com/fcm/send/manoj', 'secret', 'Your shift starts at 9:00 am'),
             ('android', 'token-suresh-0123456789', null, 'Your shift starts at 9:00 am') $$, 'one for each device');
-select is((select count(*)::int from public.admin_take_reminders(pg_temp.v('token'))), 0, 'taken once');
+select is(public.admin_take_reminders(pg_temp.v('token')), '[]', 'taken once');
 reset role;
 select set_config('test.r5', (select id::text from private.reminders where user_id = pg_temp.u(5) and status = 'sending'), true),
   set_config('test.r6', (select id::text from private.reminders where user_id = pg_temp.u(6) and status = 'sending'), true);
@@ -199,7 +201,7 @@ select is((select count(*)::int from private.reminder_targets where user_id = pg
 insert into private.reminders (organisation_id, user_id, kind, ref_date, title, body, path, created_at)
   values (pg_temp.v('org'), pg_temp.u(5), 'mark_in', '2027-03-23', 'x', 'x', '/', private.mark_time() - interval '16 minutes');
 set local role service_role;
-select is((select count(*)::int from public.admin_take_reminders(pg_temp.v('token'))), 0, 'too old');
+select is(public.admin_take_reminders(pg_temp.v('token')), '[]', 'too old');
 reset role;
 insert into private.reminders (organisation_id, user_id, kind, ref_date, title, body, path, created_at)
   values (pg_temp.v('org'), pg_temp.u(5), 'mark_in', '2027-01-01', 'x', 'x', '/', private.mark_time() - interval '31 days');

@@ -162,7 +162,7 @@ begin
     where not s.marked_in and v_now >= s.late_at and v_now < s.late_at + v_late
     group by s.organisation_id, mo.user_id, s.work_date, s.outlet_id, s.outlet_name, s.start_text
     union all
-    select r.organisation_id, e.user_id, 'ot_decided', r.work_date, r.id::text || ' ' || r.status,
+    select r.organisation_id, e.user_id, 'ot_decided', r.work_date, r.id::text || ' ' || r.decided_at,
       case r.status when 'approved' then 'Overtime approved' else 'Overtime not approved' end,
       coalesce(r.decided_minutes, r.minutes) || ' minutes on ' || to_char(r.work_date, 'DD Mon YYYY'), '/my/attendance'
     from public.ot_requests r join public.employees e on e.id = r.employee_id and e.is_active
@@ -193,18 +193,19 @@ select cron.schedule('payroll-send-reminders', '*/5 * * * *', 'select private.se
 -- ---------------------------------------------------------------------------
 -- For the Edge Function
 -- ---------------------------------------------------------------------------
--- Hands over what waits, one row for each device. Taken before it is sent: better missed than sent twice.
+-- Hands over what waits, one entry for each device, as one array: the API cuts lists at 1,000 rows. Taken before it is sent: better missed than sent twice.
 create function public.admin_take_reminders(p_token uuid)
-returns table (id uuid, platform text, address text, web_keys jsonb, title text, body text, path text)
-language plpgsql security definer set search_path = '' as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v jsonb;
 begin
   perform private.check_job_token(p_token, 'reminders');
-  return query
   with taken as (
     update private.reminders r set status = 'sending'
     where r.status = 'waiting' and r.created_at > private.mark_time() - interval '15 minutes' returning r.*)
-  select k.id, t.platform, t.address, t.web_keys, k.title, k.body, k.path
+  select jsonb_agg(jsonb_build_object('id', k.id, 'platform', t.platform, 'address', t.address, 'web_keys', t.web_keys,
+    'title', k.title, 'body', k.body, 'path', k.path)) into v
   from taken k join private.reminder_targets t on t.user_id = k.user_id;
+  return coalesce(v, '[]');
 end $$;
 
 -- p_taken: what was handed over. p_sent: what at least one device accepted. p_gone: devices that don't exist any more.

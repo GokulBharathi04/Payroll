@@ -8,7 +8,7 @@ import { ROLE_LABELS, canRunDesk, canRunPayroll, groupAccess, type OrgAccess } f
 import { ATTENDANCE_MENU, DESK_MENU, employeeMenu } from './lib/employee';
 import { Button, Loading, ToastProvider, cx } from './components/ui';
 import { loginGate, type LoginGate } from './lib/loginGate';
-import { forgetReminders, listenForTaps, refreshReminders } from './lib/reminders';
+import { forgetReminders, listenForReminders, refreshReminders, signOut } from './lib/reminders';
 import { stateName } from './lib/payroll';
 import AuthPage, { SetPasswordPage } from './pages/Auth';
 import Onboarding from './pages/Onboarding';
@@ -35,6 +35,8 @@ import MyAttendance from './pages/MyAttendance';
 import OutletPhone from './pages/OutletPhone';
 import { canSeeAttendance } from './lib/attendance';
 
+listenForReminders();
+
 const ORG_KEY = 'payroll.org';
 const readOrgKey = () => { try { return localStorage.getItem(ORG_KEY); } catch { return null; } };
 const writeOrgKey = (id: string) => { try { localStorage.setItem(ORG_KEY, id); } catch { /* private window */ } };
@@ -44,7 +46,6 @@ export default function App() {
   const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
-    listenForTaps();
     sb.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = sb.auth.onAuthStateChange((event, s) => {
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
@@ -84,7 +85,7 @@ function ForcedChangeGate({ session }: { session: Session }) {
           <p className="mb-4 text-sm">We couldn’t check your login. Check your connection and try again.</p>
           <div className="flex gap-3">
             <Button type="button" onClick={() => setAttempt(n => n + 1)}>Try again</Button>
-            <Button type="button" variant="secondary" onClick={() => { void sb.auth.signOut(); }}>Sign out</Button>
+            <Button type="button" variant="secondary" onClick={() => { void signOut(); }}>Sign out</Button>
           </div>
         </div>
       </div>
@@ -92,7 +93,7 @@ function ForcedChangeGate({ session }: { session: Session }) {
   }
   if (gate.mustChange) {
     return <SetPasswordPage pinOnly={gate.pinOnly} onDone={() => setGate({ ...gate, mustChange: false })}
-      onSignOut={() => { void sb.auth.signOut(); }} />;
+      onSignOut={() => { void signOut(); }} />;
   }
   return <SignedIn session={session} />;
 }
@@ -123,7 +124,7 @@ function SignedIn({ session }: { session: Session }) {
   }, [session.user.id, orgId]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { void refreshReminders().catch(() => { /* tried again next time */ }); }, [session.user.id]);
+  useEffect(() => { void refreshReminders(); }, [session.user.id]);
 
   if (access === null) return <Loading />;
   const current = access.find(a => a.org.id === orgId) ?? access[0];
@@ -214,7 +215,7 @@ function Shell({ value }: { value: OrgContextValue }) {
             )}
             <div className="truncate">{value.userEmail}</div>
             <div>{stateName(value.org.state_code)} · {value.roles.length ? value.roles.map(r => ROLE_LABELS[r]).join(', ') : 'Employee'}</div>
-            <button type="button" className="mt-2 text-white/80 underline hover:text-white" onClick={() => sb.auth.signOut()}>Sign out</button>
+            <button type="button" className="mt-2 text-white/80 underline hover:text-white" onClick={() => signOut()}>Sign out</button>
           </div>
         </nav>
       </aside>
