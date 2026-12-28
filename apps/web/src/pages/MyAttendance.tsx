@@ -62,7 +62,7 @@ function Leave({ employee }: { employee: EmployeeLink }) {
   }, [employee.id]);
   const cancel = (l: LeaveRequest) => act(async () => { await run(sb.rpc('cancel_leave', { p_id: l.id })); await reload(); toast('Request cancelled'); });
   return (
-    <Section title="Leave" subtitle="Your manager or supervisor approves it first, then the owner or payroll" actions={<Button size="sm" onClick={() => setAsking(true)}>Request leave</Button>}>
+    <Section title="Leave" subtitle="Your outlet’s manager or supervisor, if it has one, approves it first. Then the owner or payroll" actions={<Button size="sm" onClick={() => setAsking(true)}>Request leave</Button>}>
       <ErrorNote error={error ?? actError} />
       {!data ? !error && <Loading /> : (
         <DataTable rows={data.leaves} rowKey={l => l.id} empty="No leave requests yet"

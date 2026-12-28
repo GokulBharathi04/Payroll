@@ -18,7 +18,9 @@
 - Payroll and the owner can refuse or cancel a request before the outlet has answered, so an unanswered one never holds up a payroll. They can't approve it.
 - Someone who is both the outlet's manager or supervisor and payroll or owner decides once.
 - Only payroll and the owner say paid or unpaid.
-- Leave that payroll records for someone (`record_leave`) stays one step: nobody asked for it.
+- Leave that payroll records for someone (`record_leave`) stays one step: nobody asked for it. It is refused for days the outlet refused, or that payroll refused before the outlet answered.
+- A waiting request follows the person when they are transferred. An answer already given stands.
+- Payroll can still cancel a waiting request and record the leave itself, for emergencies. Pixie is told.
 - Requests already waiting when this goes live go to the outlet first. Decided ones stay as they are.
 - Overtime: `request_ot` and `cancel_ot` accept supervisors too, for their own outlets and never for themselves. Who decides doesn't change.
 

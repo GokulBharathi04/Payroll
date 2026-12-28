@@ -56,6 +56,35 @@ language sql stable security definer set search_path = '' as $$
     and (l.outlet_id in (select private.role_outlet_ids('{supervisor,manager}')) or l.employee_id in (select private.my_employee_ids()));
 $$;
 
+-- A waiting request goes with the person: the outlet that answers is their home outlet on the first day of the leave.
+create function private.leave_moved()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_employee uuid := case when tg_op = 'DELETE' then old.employee_id else new.employee_id end;
+begin
+  update public.leave_requests l set outlet_id = private.home_outlet_on(l.employee_id, l.from_date)
+  where l.employee_id = v_employee and l.status = 'requested' and l.outlet_step = 'waiting'
+    and l.outlet_id is distinct from private.home_outlet_on(l.employee_id, l.from_date);
+  return null;
+end $$;
+create trigger leave_moved after insert or update or delete on public.employee_assignments
+  for each row execute function private.leave_moved();
+
+-- As before, but not for days the outlet refused, or that payroll refused before the outlet had answered.
+create or replace function public.record_leave(p_employee_id uuid, p_from date, p_to date, p_paid boolean, p_reason text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.assert_can_decide((select e.organisation_id from public.employees e where e.id = p_employee_id), p_employee_id);
+  if p_paid is null then raise exception 'Choose paid or unpaid'; end if;
+  if exists (select 1 from public.leave_requests l where l.employee_id = p_employee_id and l.status = 'rejected'
+             and l.outlet_step in ('refused', 'waiting') and l.from_date <= p_to and l.to_date >= p_from
+             -- unless the outlet agreed when they asked again
+             and not exists (select 1 from public.leave_requests x where x.employee_id = l.employee_id and x.outlet_step = 'approved'
+                             and x.requested_at > l.requested_at and x.from_date <= p_from and x.to_date >= p_to)) then
+    raise exception 'The outlet hasn''t agreed to leave on these days. They can ask again.';
+  end if;
+  return private.add_leave(p_employee_id, p_from, p_to, p_reason, p_paid);
+end $$;
+
 -- As before, but approving needs the first step while someone at the outlet can take it.
 create or replace function public.decide_leave(p_id uuid, p_approve boolean, p_paid boolean, p_note text)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -125,6 +154,6 @@ begin
   update public.ot_requests set status = 'cancelled' where id = p_id;
 end $$;
 
-revoke execute on function private.leave_approvers(uuid, uuid) from public, anon, authenticated;
+revoke execute on function private.leave_approvers(uuid, uuid), private.leave_moved() from public, anon, authenticated;
 revoke execute on function public.review_leave(uuid, boolean, text), public.leave_waiting(uuid) from public, anon;
 grant execute on function public.review_leave(uuid, boolean, text), public.leave_waiting(uuid) to authenticated;
