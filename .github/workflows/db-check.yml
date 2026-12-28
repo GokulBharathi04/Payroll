@@ -12,5 +12,6 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: latest
+          github-token: ${{ github.token }}   # without it, looking up the latest version can hit GitHub's limit
       - run: supabase db start
       - run: supabase test db
