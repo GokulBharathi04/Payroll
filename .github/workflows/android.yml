@@ -22,6 +22,8 @@ jobs:
         working-directory: apps/web
     env:
       VERSION_CODE: ${{ github.run_number }}
+      # Reminders need the Firebase settings; without them the app is built with reminders left out
+      HAS_FIREBASE: ${{ secrets.GOOGLE_SERVICES_JSON != '' }}
       HAS_UPLOAD_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
@@ -38,8 +40,20 @@ jobs:
       - run: npm run build
         env:
           VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          VITE_ANDROID_PUSH: ${{ env.HAS_FIREBASE }}
       - run: npx cap sync android
       - run: echo "VERSION_NAME=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      - name: Add the Firebase settings
+        if: env.HAS_FIREBASE == 'true'
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          node -e '
+            const c = JSON.parse(require("fs").readFileSync("android/app/google-services.json", "utf8")).client ?? [];
+            if (!c.some(x => x.client_info?.android_client_info?.package_name === "com.pickurpixel.payroll")) throw new Error("GOOGLE_SERVICES_JSON is not for com.pickurpixel.payroll");
+          '
 
       - name: Build the test APK
         working-directory: apps/web/android
@@ -49,8 +63,8 @@ jobs:
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$AAPT" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee permissions.txt
-          for p in CAMERA ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION; do grep -q "android.permission.$p'" permissions.txt; done
-          ! grep -E "BACKGROUND_LOCATION|RECORD_AUDIO" permissions.txt
+          for p in CAMERA ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION POST_NOTIFICATIONS; do grep -q "android.permission.$p'" permissions.txt; done
+          ! grep -E "BACKGROUND_LOCATION|RECORD_AUDIO|AD_ID" permissions.txt
       - uses: actions/upload-artifact@v4
         with:
           name: payroll-debug-apk

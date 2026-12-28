@@ -17,6 +17,7 @@ export type OrgSettings = {
   organisation_id: string; deductions_enabled: string[]; chit_desk_due_day: number;
   attendance_from: string | null; photo_required: boolean; review_accuracy_m: number; daily_paid_holidays: boolean; ot_in_payroll: boolean;
   photo_retention_days: number;
+  remind_before_start_min: number | null; remind_after_start_min: number | null; remind_after_end_min: number | null;   // null = off
 };
 export type DeductionState = { code: string; enabled: boolean; since: string | null; note: string | null };
 

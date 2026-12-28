@@ -7,6 +7,7 @@ import { fmtMonth, PF_ESI_NOTE } from '../lib/payroll';
 import type { Employee, Payslip, PayrollRun } from '../lib/types';
 import { Badge, Button, DataTable, ErrorNote, Loading, Notice, PageHeader, Section, Select, Stat, StatusBadge, useToast } from '../components/ui';
 import { OwnerCloseNotice } from './ChitClosing';
+import Reminders from '../components/Reminders';
 import { Link, navigate } from '../lib/router';
 
 type RunWithSlips = PayrollRun & { payslips: Pick<Payslip, 'gross' | 'net_pay' | 'total_deductions'>[] };
@@ -14,7 +15,7 @@ type RunWithSlips = PayrollRun & { payslips: Pick<Payslip, 'gross' | 'net_pay' |
 type OutletCost = { outlet_id: string; payslips: number; gross: number; employer_cost: number; is_final: boolean };
 
 export default function Overview() {
-  const { org, outlets, reloadOrg } = useOrg();
+  const { org, outlets, reloadOrg, roles, employee } = useOrg();
   const toast = useToast();
   const { busy, error: actError, act } = useAction();
 
@@ -48,6 +49,7 @@ export default function Overview() {
       <PageHeader title="Overview" subtitle={org.name} />
       <ErrorNote error={actError} />
       <OwnerCloseNotice />
+      {(employee || roles.includes('supervisor')) && <div className="mb-4"><Reminders employee={!!employee} supervisor={roles.includes('supervisor')} /></div>}
 
       {data.employees.length === 0 && (
         <Section title="Get started">

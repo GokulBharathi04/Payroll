@@ -28,3 +28,6 @@ verify_jwt = true
 # Called by the database's nightly job, which has no login: the one-time token in the body is the check.
 [functions.clean-up-photos]
 verify_jwt = false
+
+[functions.send-reminders]
+verify_jwt = false

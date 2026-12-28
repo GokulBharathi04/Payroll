@@ -13,6 +13,9 @@ build/
 *.jks
 *.keystore
 
+# Firebase settings of the Android app: written by android.yml from a repository secret
+google-services.json
+
 # Supabase CLI local state
 supabase/.temp/
 supabase/.branches/

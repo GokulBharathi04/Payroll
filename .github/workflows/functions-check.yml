@@ -16,3 +16,5 @@ jobs:
       - run: deno check --config supabase/functions/manage-users/deno.json supabase/functions/manage-users/index.ts
       - run: deno test --config supabase/functions/clean-up-photos/deno.json supabase/functions/clean-up-photos/
       - run: deno check --config supabase/functions/clean-up-photos/deno.json supabase/functions/clean-up-photos/index.ts
+      - run: deno test --allow-env=ECE_KEYLOG --config supabase/functions/send-reminders/deno.json supabase/functions/send-reminders/
+      - run: deno check --config supabase/functions/send-reminders/deno.json supabase/functions/send-reminders/index.ts

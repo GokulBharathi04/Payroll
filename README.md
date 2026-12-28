@@ -25,7 +25,7 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 |---|---|
 | `supabase/migrations/` | Database schema, rules engine and sample data |
 | `supabase/tests/database/` | pgTAP tests |
-| `supabase/functions/` | Edge Functions (`manage-users` creates and resets logins, `clean-up-photos` deletes old attendance photos) |
+| `supabase/functions/` | Edge Functions (`manage-users` creates and resets logins, `clean-up-photos` deletes old attendance photos, `send-reminders` sends reminders) |
 | `apps/web/` | The web app |
 
 ## How a payroll works
@@ -84,6 +84,18 @@ payroll-dev project, so test it with test organisations only.
    signed in to GitHub.
 2. Unzip it and open `app-debug.apk` on the phone. Allow installs from that app when Android asks.
 3. To install a newer test build, uninstall the old one first: each test build is signed with a different key.
+
+### Reminders
+
+People turn reminders on themselves, on Home. Setting them up in a project takes:
+
+1. A free Firebase project with an Android app named `com.pickurpixel.payroll`. Its `google-services.json` goes in the
+   repository secret `GOOGLE_SERVICES_JSON`; the app is built without reminders until it is there.
+2. The Edge Function secret `FCM_SERVICE_ACCOUNT` (the whole JSON of a Firebase service account key).
+3. `send-reminders` deployed without JWT checks, and `functions_url` set as for photos.
+
+Browsers work without Firebase. Within 5 minutes the function makes a key pair for them and keeps it in
+`private.app_settings` (`vapid_keys`). If that row is deleted, everybody using a browser has to turn reminders on again.
 
 ### Release to Google Play
 
