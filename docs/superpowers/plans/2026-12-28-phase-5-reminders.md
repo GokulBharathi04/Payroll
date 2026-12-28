@@ -53,7 +53,7 @@
 
 ### Task 3: The app (`apps/web/src/lib/reminders.ts`, `components/Reminders.tsx`, `public/sw.js`, `public/manifest.webmanifest`)
 
-- [ ] "Turn on reminders" on Home and Profile, "Turn off", and what to do when the browser blocked them or on an iPhone.
+- [ ] "Turn on reminders" on Home, "Turn off", and what to do when the browser blocked them or on an iPhone.
 - [ ] Tapping one opens the marking page, Attendance (supervisor) or My attendance (overtime).
 - [ ] The three timings in Settings, Attendance.
 - [ ] Android: plugin, channel, icon, workflow writes `google-services.json` from the secret.

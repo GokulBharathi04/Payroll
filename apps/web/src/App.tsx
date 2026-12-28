@@ -8,6 +8,7 @@ import { ROLE_LABELS, canRunDesk, canRunPayroll, groupAccess, type OrgAccess } f
 import { ATTENDANCE_MENU, DESK_MENU, employeeMenu } from './lib/employee';
 import { Button, Loading, ToastProvider, cx } from './components/ui';
 import { loginGate, type LoginGate } from './lib/loginGate';
+import { forgetReminders, listenForTaps, refreshReminders } from './lib/reminders';
 import { stateName } from './lib/payroll';
 import AuthPage, { SetPasswordPage } from './pages/Auth';
 import Onboarding from './pages/Onboarding';
@@ -43,9 +44,11 @@ export default function App() {
   const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
+    listenForTaps();
     sb.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = sb.auth.onAuthStateChange((event, s) => {
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+      if (event === 'SIGNED_OUT') void forgetReminders().catch(() => { /* the next reminder finds the address gone */ });
       setSession(s);
     });
     return () => data.subscription.unsubscribe();
@@ -120,6 +123,7 @@ function SignedIn({ session }: { session: Session }) {
   }, [session.user.id, orgId]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void refreshReminders().catch(() => { /* tried again next time */ }); }, [session.user.id]);
 
   if (access === null) return <Loading />;
   const current = access.find(a => a.org.id === orgId) ?? access[0];

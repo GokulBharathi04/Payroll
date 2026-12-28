@@ -13,6 +13,7 @@
   "dependencies": {
     "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.2.1",
+    "@capacitor/push-notifications": "^9.0.3",
     "@marsidev/react-turnstile": "^1.7.0",
     "@supabase/supabase-js": "^2.49.0",
     "react": "^19.1.0",

@@ -7,7 +7,12 @@ import { fmtMonth } from '../lib/payroll';
 import type { OrgSettings } from '../lib/deductions';
 import { Button, Checkbox, ErrorNote, Field, FormGrid, Loading, Section, Select, useToast } from '../components/ui';
 
-type Form = Pick<OrgSettings, 'attendance_from' | 'photo_required' | 'review_accuracy_m' | 'daily_paid_holidays' | 'ot_in_payroll' | 'photo_retention_days'>;
+type Form = Pick<OrgSettings, 'attendance_from' | 'photo_required' | 'review_accuracy_m' | 'daily_paid_holidays' | 'ot_in_payroll' | 'photo_retention_days' | 'remind_before_start_min' | 'remind_after_start_min' | 'remind_after_end_min'>;
+
+// Reminder timings: [setting, label, longest]. Empty = off.
+const REMINDERS = [
+  ['remind_before_start_min', 'Before a shift starts', 60], ['remind_after_start_min', 'Not marked in after the start', 120], ['remind_after_end_min', 'Not marked out after the end', 180],
+] as const;
 
 // How attendance is taken and how it reaches payroll.
 export default function AttendanceSettings() {
@@ -18,7 +23,8 @@ export default function AttendanceSettings() {
   const { busy, error: actError, act } = useAction();
   const { data, error, reload } = useLoad(() => run<OrgSettings>(sb.from('organisation_settings').select('*').eq('organisation_id', org.id).single()), [org.id]);
   useEffect(() => {
-    if (data) setF({ attendance_from: data.attendance_from, photo_required: data.photo_required, review_accuracy_m: data.review_accuracy_m, daily_paid_holidays: data.daily_paid_holidays, ot_in_payroll: data.ot_in_payroll, photo_retention_days: data.photo_retention_days });
+    if (data) setF({ attendance_from: data.attendance_from, photo_required: data.photo_required, review_accuracy_m: data.review_accuracy_m, daily_paid_holidays: data.daily_paid_holidays, ot_in_payroll: data.ot_in_payroll, photo_retention_days: data.photo_retention_days,
+      remind_before_start_min: data.remind_before_start_min, remind_after_start_min: data.remind_after_start_min, remind_after_end_min: data.remind_after_end_min });
   }, [data]);
   const set = (v: Partial<Form>) => setF(p => p && { ...p, ...v });
   const [y, m] = todayInIndia().split('-').map(Number);
@@ -29,6 +35,10 @@ export default function AttendanceSettings() {
     if (!f) return;
     if (!Number.isInteger(f.review_accuracy_m) || f.review_accuracy_m < 10 || f.review_accuracy_m > 1000) throw new Error('How exact the location must be is 10 to 1,000 metres');
     if (!Number.isInteger(f.photo_retention_days) || f.photo_retention_days < 60 || f.photo_retention_days > 365) throw new Error('Photos are kept for 60 to 365 days');
+    for (const [k, label, max] of REMINDERS) {
+      const v = f[k];
+      if (v !== null && (!Number.isInteger(v) || v < 5 || v > max)) throw new Error(`${label}: 5 to ${max} minutes, or empty for no reminder`);
+    }
     const changesPay = (['attendance_from', 'daily_paid_holidays', 'ot_in_payroll'] as const).some(k => f[k] !== data?.[k]);
     await run(sb.from('organisation_settings').update(f).eq('organisation_id', org.id));
     await reload();
@@ -54,6 +64,17 @@ export default function AttendanceSettings() {
             <Checkbox label="Take a photo with every mark" checked={f.photo_required} disabled={!owner} onChange={v => set({ photo_required: v })} />
             <Checkbox label="Pay daily-wage staff for holidays" checked={f.daily_paid_holidays} disabled={!owner} onChange={v => set({ daily_paid_holidays: v })} />
             <Checkbox label="Put approved overtime on payslips (off: pay it separately from the overtime report)" checked={f.ot_in_payroll} disabled={!owner} onChange={v => set({ ot_in_payroll: v })} />
+          </div>
+          <div>
+            <h3 className="mb-1 text-sm font-semibold">Reminders (minutes)</h3>
+            <p className="mb-2 text-sm text-muted">Sent to people who turned them on. Supervisors are told who hasn’t marked in. Leave one empty to switch it off.</p>
+            <FormGrid cols={3}>
+              {REMINDERS.map(([k, label, max]) => (
+                <Field key={k} label={label}>
+                  <input className="input" type="number" min={5} max={max} value={f[k] ?? ''} disabled={!owner} onChange={e => set({ [k]: e.target.value === '' ? null : Number(e.target.value) })} />
+                </Field>
+              ))}
+            </FormGrid>
           </div>
           {noPlace.length > 0 && <p className="text-sm text-amber-900">No location set for {noPlace.join(', ')}. Until you add it under Outlets, every mark there waits for a check.</p>}
           {owner && <Button busy={busy} onClick={save}>Save</Button>}

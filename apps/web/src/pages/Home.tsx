@@ -8,6 +8,7 @@ import { fmtMoney } from '../lib/format';
 import { fmtMonth } from '../lib/payroll';
 import { canSeeAttendance } from '../lib/attendance';
 import MarkAttendance from './MarkAttendance';
+import Reminders from '../components/Reminders';
 import { ErrorNote, Loading } from '../components/ui';
 import { NoPayslips } from './MyPayslips';
 
@@ -18,6 +19,7 @@ export default function Home() {
     <div className="space-y-3">
       <h1 className="text-xl font-semibold">Welcome, {employee?.full_name ?? userEmail}</h1>
       {employee && <MarkAttendance employee={employee} />}
+      {(employee || roles.includes('supervisor')) && <Reminders employee={!!employee} supervisor={roles.includes('supervisor')} />}
       {employee && <LatestPayslip employeeId={employee.id} />}
       {roles.length > 0 && (
         <p>Your access in {org.name}: {roles.map(r => ROLE_LABELS[r]).join(', ')}.</p>
