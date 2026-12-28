@@ -39,7 +39,7 @@
 
 ## Tasks
 
-### Task 1: What is due (`supabase/migrations/20261228120000_reminders.sql`, `supabase/tests/database/reminders.test.sql`)
+### Task 1: What is due (`supabase/migrations/20261228162623_reminders.sql`, `supabase/tests/database/reminders.test.sql`)
 
 - [ ] Tests first: each kind at its first and last minute, once only, the review focus cases, settings off, isolation between organisations, privileges.
 - [ ] `public.save_reminder_target(p_platform text, p_address text, p_web_keys jsonb)`, `public.remove_reminder_target(p_address text)`, `public.has_reminder_target(p_address text) returns boolean`, `public.reminder_key() returns text`
