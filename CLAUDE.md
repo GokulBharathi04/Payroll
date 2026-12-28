@@ -91,7 +91,8 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 
 - `bonus_rounds`: named inputs (typed, or worked out from pay, attendance or service), a formula and a pay month; `bonus_entries` has one row a person.
   The browser turns the formula into a tree (`lib/formula.ts`); the database checks it (`private.formula_text`) and works it out
-  (`private.eval_formula`). A formula is never run as code or SQL. Pay counts from approved and locked payrolls only.
+  (`private.eval_formula`). A formula is never run as code or SQL. Pay counts from approved and locked payrolls only,
+  each month up to an input's `limit`. A round whose pay, attendance or staff changed since it was worked out can't be approved (`private.bonus_outdated`).
 - Approving and reopening a round follow the payroll dates of its pay month; drafts change on any day. `calculate_payslip` puts approved
   bonuses in the first earning rule with input code `BONUS` (`private.take_bonus`), never through `payslip_inputs`; without
   such a rule the run warns (`no_bonus_rule`). A bonus is on a payslip (`payslip_id`) or paid outside payroll (`paid_on`), never both.

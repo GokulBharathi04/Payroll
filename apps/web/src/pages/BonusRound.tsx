@@ -29,14 +29,16 @@ export default function BonusRoundPage({ id }: { id: string }) {
   const [slip, setSlip] = useState<Row | null>(null);
   const { data, error, reload } = useLoad(async () => {
     const round = await run<BonusRound>(sb.from('bonus_rounds').select('*').eq('id', id).single());
-    const [rows, runs] = await Promise.all([
+    const [rows, runs, payRuns, outdated] = await Promise.all([
       run<Row[]>(sb.from('bonus_entries')
         .select('*, employees(full_name, employee_no, outlet_id, date_of_leaving, bank_account, ifsc), payslips(payroll_runs(status))').eq('round_id', id)),
       run<{ period_month: string; status: string }[]>(sb.from('payroll_runs').select('period_month, status').eq('organisation_id', round.organisation_id)
         .gte('period_month', round.period_from).lte('period_month', round.period_to)),
+      run<{ status: string }[]>(sb.from('payroll_runs').select('status').eq('organisation_id', round.organisation_id).eq('period_month', round.pay_month)),
+      round.status === 'draft' ? run<boolean>(sb.rpc('bonus_round_outdated', { p_id: id })) : Promise.resolve(false),
     ]);
     rows.sort((a, b) => a.employees.employee_no.localeCompare(b.employees.employee_no));
-    return { round, rows, runs };
+    return { round, rows, runs, payRuns, outdated };
   }, [id]);
 
   if (!data) return error ? <ErrorNote error={error} /> : <Loading />;
@@ -45,6 +47,8 @@ export default function BonusRoundPage({ id }: { id: string }) {
   const total = rows.reduce((s, e) => s + (finalAmount(e) ?? 0), 0);
   const unpaid = rows.filter(e => ['waiting', 'in_payroll'].includes(entryState(e)));
   const leavers = unpaid.filter(e => paidOutside(e.employees.date_of_leaving, r.pay_month));
+  const waiting = unpaid.filter(e => entryState(e) === 'waiting' && !leavers.includes(e));
+  const payrollDone = data.payRuns.some(x => x.status !== 'draft');
   const missing = rows.filter(e => finalAmount(e) === null);
   const usesPay = r.inputs.some(i => i.kind === 'auto' && ['PAID_DAYS', 'WAGES_EARNED', 'GROSS_EARNED', 'BASIC_DA_EARNED'].includes(i.source));
   const unpaidMonths = draft && usesPay ? monthsWithoutPayroll(r.period_from, r.period_to, data.runs) : [];
@@ -104,8 +108,8 @@ export default function BonusRoundPage({ id }: { id: string }) {
         subtitle={`For ${fmtPeriod(r)}, paid with ${fmtMonth(r.pay_month)}`}
         actions={<>
           {draft && <Button variant="secondary" onClick={() => setOpen('edit')}>Edit</Button>}
-          {draft && <Button variant={r.calculated_at ? 'secondary' : 'primary'} busy={busy} onClick={() => call('calculate_bonus_round', 'Amounts worked out')}>Work out amounts</Button>}
-          {draft && r.calculated_at && <Button disabled={!canChange || missing.length > 0 || total === 0} onClick={() => setOpen('approve')}>Approve</Button>}
+          {draft && <Button variant={r.calculated_at && !data.outdated ? 'secondary' : 'primary'} busy={busy} onClick={() => call('calculate_bonus_round', 'Amounts worked out')}>Work out amounts</Button>}
+          {draft && r.calculated_at && <Button disabled={!canChange || data.outdated || missing.length > 0 || total === 0} onClick={() => setOpen('approve')}>Approve</Button>}
           {!draft && unpaid.length > 0 && <Button variant="secondary" onClick={() => setOpen('pay')}>Pay outside payroll</Button>}
           {(rows.length > 0 || draft || canChange) && <Menu label="More" items={[
             ...(rows.length > 0 ? [{ label: 'Download as CSV', onClick: exportCsv }] : []),
@@ -120,22 +124,26 @@ export default function BonusRoundPage({ id }: { id: string }) {
       </Notice>}
       {unpaidMonths.length > 0 && <Notice tone="warn">Pay counts only from approved payrolls. Not approved yet, or no payroll: {unpaidMonths.map(fmtMonth).join(', ')}.</Notice>}
       {draft && !r.calculated_at && <Notice>{rows.length ? 'The bonus was changed. Work out the amounts again.' : 'Work out the amounts to see everyone who worked in these months.'}</Notice>}
+      {data.outdated && <Notice tone="warn">Pay, attendance or staff changed since the amounts were worked out. Work them out again.</Notice>}
       {missing.length > 0 && r.calculated_at && <Notice tone="warn">Fill in the missing inputs for {missing.map(e => e.employees.full_name).join(', ')}.</Notice>}
       {!draft && leavers.length > 0 && <Notice tone="warn">
         {leavers.map(e => e.employees.full_name).join(', ')} left before {fmtMonth(r.pay_month)}, so this isn’t paid with the salary. Use “Pay outside payroll”.
       </Notice>}
-      {!draft && unpaid.some(e => entryState(e) === 'waiting' && !leavers.includes(e)) && <Notice>
+      {!draft && waiting.length > 0 && payrollDone && <Notice tone="warn">
+        Not on a {fmtMonth(r.pay_month)} payslip: {waiting.map(e => e.employees.full_name).join(', ')}. Check that their salary structure has a bonus rule and calculate their payroll again, or use “Pay outside payroll”.
+      </Notice>}
+      {!draft && waiting.length > 0 && !payrollDone && <Notice>
         The bonus goes on the payslips when the {fmtMonth(r.pay_month)} payroll is calculated. <Link to="/payroll" className="underline">Open payrolls</Link>
       </Notice>}
       {rows.length > 0 && <DataTable rows={rows} rowKey={e => e.employee_id} columns={columns}
         footer={<tr className="font-semibold"><td>Total for {rows.filter(e => finalAmount(e)).length} staff</td><td className="num">{fmtMoney(total)}</td>{columns.slice(2).map((_, n) => <td key={n} />)}</tr>} />}
       {r.inputs.some(i => i.kind === 'auto') && <p className="mt-3 text-xs text-muted">
-        {r.inputs.flatMap(i => i.kind === 'auto' ? [`${i.label}: ${SOURCES.find(s => s.value === i.source)!.label.toLowerCase()}`] : []).join('. ')}.
+        {r.inputs.flatMap(i => i.kind === 'auto' ? [`${i.label}: ${SOURCES.find(s => s.value === i.source)!.label.toLowerCase()}${i.limit ? `, up to ${fmtMoney(i.limit)} a month` : ''}`] : []).join('. ')}.
       </p>}
 
       {open === 'edit' && <RoundModal round={r} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); toast('Bonus saved'); void reload(); }} />}
       {person && <PersonModal row={person} onClose={() => setPerson(null)} onSave={async v => { await saveEntry(person, v); setPerson(null); }} />}
-      {open === 'pay' && <PayModal round={r} rows={unpaid} onClose={() => setOpen(null)} onPaid={async () => { setOpen(null); await reload(); toast('Marked as paid'); }} />}
+      {open === 'pay' && <PayModal round={r} rows={unpaid} onClose={() => { setOpen(null); void reload(); }} onPaid={async () => { setOpen(null); await reload(); toast('Marked as paid'); }} />}
       {slip && <PrintSlip org={org.name} title="Bonus slip" date={slip.paid_on!} amount={finalAmount(slip)!} signature="Signature" onClose={() => setSlip(null)}
         rows={[['Paid to', `${slip.employees.full_name} (${slip.employees.employee_no})`], ['Bonus', r.name], ['For', fmtPeriod(r)]]} />}
       <Modal open={open === 'approve'} title="Approve this bonus?" onClose={() => setOpen(null)}

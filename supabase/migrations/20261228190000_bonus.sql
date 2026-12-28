@@ -7,7 +7,7 @@ create table public.bonus_rounds (
   period_from     date not null check (extract(day from period_from) = 1),
   period_to       date not null check (extract(day from period_to + 1) = 1 and period_to > period_from),
   pay_month       date not null check (extract(day from pay_month) = 1),
-  inputs          jsonb not null default '[]',   -- [{code, label, kind: auto | typed, source, default}]
+  inputs          jsonb not null default '[]',   -- [{code, label, kind: auto | typed, source, limit (of pay, each month), default}]
   formula         jsonb not null,                -- a checked tree (private.formula_text), never run as code
   formula_text    text not null,
   status          text not null default 'draft' check (status in ('draft', 'approved')),
@@ -58,7 +58,7 @@ begin
   if jsonb_typeof(p_tree) is distinct from 'object' or v is null then raise exception 'The formula can''t be read'; end if;
   binds := 9;
   if p_tree ->> 't' = 'num' then
-    if v !~ '^[0-9]{1,12}([.][0-9]{1,6})?$' then raise exception 'The formula can''t be read'; end if;
+    if v !~ '^(0|[1-9][0-9]{0,11})([.][0-9]{1,6})?$' then raise exception 'The formula can''t be read'; end if;
     txt := v; return;
   elsif p_tree ->> 't' = 'code' then
     if not v = any (p_codes) then raise exception 'The formula uses %, which isn''t an input', left(v, 40); end if;
@@ -119,6 +119,8 @@ begin
     return x;
   end if;
   if v = 'neg' then return -x; end if;
+  if v = 'and' and x = 0 then return 0; end if;   -- the right side may only make sense when the left one holds
+  if v = 'or' and x <> 0 then return 1; end if;
   if v = '%' then return x / 100; end if;
   if v = 'round' and jsonb_array_length(a) = 1 then return round(x); end if;
   y := private.eval_formula(a -> 1, p_inputs);
@@ -179,7 +181,11 @@ begin
       if coalesce(i ->> 'source', '') not in ('DAYS_PRESENT', 'PAID_DAYS', 'WAGES_EARNED', 'GROSS_EARNED', 'BASIC_DA_EARNED', 'MONTHS_OF_SERVICE', 'MONTHS_IN_PERIOD') then
         raise exception 'Choose where % comes from', c;
       end if;
-      v_in := v_in || jsonb_build_object('code', c, 'label', trim(i ->> 'label'), 'kind', 'auto', 'source', i ->> 'source');
+      if coalesce(jsonb_typeof(i -> 'limit'), 'null') <> 'null' and (jsonb_typeof(i -> 'limit') <> 'number' or (i ->> 'limit')::numeric <= 0) then
+        raise exception 'The monthly limit of % must be a number above 0', c;
+      end if;
+      v_in := v_in || (jsonb_build_object('code', c, 'label', trim(i ->> 'label'), 'kind', 'auto', 'source', i ->> 'source')
+        || case when i ->> 'source' in ('WAGES_EARNED', 'GROSS_EARNED', 'BASIC_DA_EARNED') and i ->> 'limit' is not null then jsonb_build_object('limit', i -> 'limit') else '{}' end);
     elsif i ->> 'kind' = 'typed' then
       if coalesce(jsonb_typeof(i -> 'default'), 'null') not in ('null', 'number') then raise exception 'The usual value of % must be a number', c; end if;
       v_in := v_in || jsonb_build_object('code', c, 'label', trim(i ->> 'label'), 'kind', 'typed', 'default', i -> 'default');
@@ -195,6 +201,11 @@ begin
     values (p_organisation_id, trim(p_name), p_from, p_to, p_pay_month, v_in, p_formula, v_text, (select auth.uid())) returning id into v_id;
     return v_id;
   end if;
+  -- an input that is gone, or filled in another way now, starts afresh
+  for i in select o.v from jsonb_array_elements(r.inputs) o(v)
+           where not exists (select 1 from jsonb_array_elements(v_in) n(v) where n.v ->> 'code' = o.v ->> 'code' and n.v ->> 'kind' = o.v ->> 'kind') loop
+    update public.bonus_entries b set inputs = b.inputs - (i ->> 'code') where b.round_id = p_id;
+  end loop;
   -- a new usual value also replaces the old one where nobody typed another
   for i in select n.v || jsonb_build_object('old', o.v -> 'default') from jsonb_array_elements(v_in) n(v) join jsonb_array_elements(r.inputs) o(v) on o.v ->> 'code' = n.v ->> 'code'
            where n.v ->> 'kind' = 'typed' and o.v ->> 'kind' = 'typed' and o.v -> 'default' <> n.v -> 'default' loop
@@ -207,10 +218,10 @@ begin
   return p_id;
 end $$;
 
--- Pay counts from approved and locked payrolls only.
-create function private.bonus_auto_input(p_source text, e public.employees, p_from date, p_to date)
+-- Pay counts from approved and locked payrolls only, each month up to the limit if there is one (least ignores an empty one).
+create function private.bonus_auto_input(p_input jsonb, e public.employees, p_from date, p_to date)
 returns numeric language sql stable security definer set search_path = '' as $$
-  select case p_source
+  select case p_input ->> 'source'
     when 'MONTHS_IN_PERIOD' then (extract(year from age(p_to + 1, p_from)) * 12 + extract(month from age(p_to + 1, p_from)))::numeric
     when 'MONTHS_OF_SERVICE' then
       (select (extract(year from a.g) * 12 + extract(month from a.g))::numeric
@@ -219,11 +230,13 @@ returns numeric language sql stable security definer set search_path = '' as $$
       (select coalesce(sum(case d.status when 'half_day' then 0.5 else 1 end), 0) from public.attendance_days d
        where d.employee_id = e.id and d.status in ('present', 'half_day') and d.work_date between p_from and p_to)
     when 'BASIC_DA_EARNED' then
-      (select coalesce(sum(l.amount), 0) from public.payslips p join public.payroll_runs r on r.id = p.run_id and r.status in ('approved', 'locked')
-       join public.payslip_lines l on l.payslip_id = p.id and l.category_code in ('BASIC', 'DA')
+      (select coalesce(sum(least((select sum(l.amount) from public.payslip_lines l where l.payslip_id = p.id and l.category_code in ('BASIC', 'DA')), (p_input ->> 'limit')::numeric)), 0)
+       from public.payslips p join public.payroll_runs r on r.id = p.run_id and r.status in ('approved', 'locked')
        where p.employee_id = e.id and p.period_month between p_from and p_to)
     else
-      (select coalesce(sum(case p_source when 'PAID_DAYS' then p.paid_days when 'WAGES_EARNED' then p.statutory_wages when 'GROSS_EARNED' then p.gross end), 0)
+      (select coalesce(sum(case p_input ->> 'source' when 'PAID_DAYS' then p.paid_days
+                             when 'WAGES_EARNED' then least(p.statutory_wages, (p_input ->> 'limit')::numeric)
+                             when 'GROSS_EARNED' then least(p.gross, (p_input ->> 'limit')::numeric) end), 0)
        from public.payslips p join public.payroll_runs r on r.id = p.run_id and r.status in ('approved', 'locked')
        where p.employee_id = e.id and p.period_month between p_from and p_to)
   end;
@@ -242,7 +255,33 @@ exception when division_by_zero then
   raise exception 'The formula divides by zero for %. Use if(…) to avoid it.', p_name;
 end $$;
 
--- One row for everyone who worked in the period. What was typed, left out or overridden is kept.
+-- Everyone who worked in the period.
+create function private.bonus_people(r public.bonus_rounds)
+returns setof public.employees language sql stable security definer set search_path = '' as $$
+  select * from public.employees x where x.organisation_id = r.organisation_id and x.date_of_joining <= r.period_to
+    and (x.date_of_leaving is null and x.is_active or x.date_of_leaving >= r.period_from);
+$$;
+
+-- Has pay, attendance or the staff changed since the amounts were worked out?
+create function private.bonus_outdated(r public.bonus_rounds)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select r.calculated_at is not null and (
+    exists (select 1 from public.bonus_entries b where b.round_id = r.id and b.employee_id not in (select p.id from private.bonus_people(r) p))
+    or exists (
+      select 1 from private.bonus_people(r) p left join public.bonus_entries b on b.round_id = r.id and b.employee_id = p.id
+      where b.employee_id is null or exists (
+        select 1 from jsonb_array_elements(r.inputs) i where i ->> 'kind' = 'auto'
+          and (b.inputs ->> (i ->> 'code'))::numeric is distinct from
+            private.bonus_auto_input(i, (select e from public.employees e where e.id = p.id), r.period_from, r.period_to))));
+$$;
+
+create function public.bonus_round_outdated(p_id uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  return private.bonus_outdated(private.bonus_round_for(p_id, false));
+end $$;
+
+-- One row for each of them. What was typed, left out or overridden is kept.
 create function public.calculate_bonus_round(p_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -252,15 +291,13 @@ declare
   v_old jsonb;
   v_in jsonb;
 begin
-  delete from public.bonus_entries b using public.employees x
-  where b.round_id = p_id and x.id = b.employee_id and (x.date_of_joining > r.period_to or x.date_of_leaving < r.period_from);
-  for e in select * from public.employees x where x.organisation_id = r.organisation_id and x.date_of_joining <= r.period_to
-           and (x.date_of_leaving is null and x.is_active or x.date_of_leaving >= r.period_from) loop
+  delete from public.bonus_entries b where b.round_id = p_id and b.employee_id not in (select p.id from private.bonus_people(r) p);
+  for e in select * from private.bonus_people(r) loop
     select b.inputs into v_old from public.bonus_entries b where b.round_id = p_id and b.employee_id = e.id;
     v_in := '{}';
     for i in select * from jsonb_array_elements(r.inputs) loop
       v_in := v_in || jsonb_build_object(i ->> 'code', case
-        when i ->> 'kind' = 'auto' then to_jsonb(private.bonus_auto_input(i ->> 'source', e, r.period_from, r.period_to))
+        when i ->> 'kind' = 'auto' then to_jsonb(private.bonus_auto_input(i, e, r.period_from, r.period_to))
         when v_old ? (i ->> 'code') then v_old -> (i ->> 'code') else i -> 'default' end);
     end loop;
     insert into public.bonus_entries as b (round_id, employee_id, organisation_id, inputs, amount)
@@ -308,6 +345,7 @@ declare
 begin
   if r.calculated_at is null then raise exception 'Work out the amounts first'; end if;
   perform private.check_payroll_month(r.pay_month);
+  if private.bonus_outdated(r) then raise exception 'Pay, attendance or staff changed since the amounts were worked out. Work them out again.'; end if;
   select string_agg(e.full_name, ', ' order by e.full_name) into v_names from public.bonus_entries b join public.employees e on e.id = b.employee_id
   where b.round_id = p_id and b.included and coalesce(b.override_amount, b.amount) is null;
   if v_names is not null then raise exception 'Fill in the missing inputs for %', v_names; end if;
@@ -640,14 +678,15 @@ create policy bonus_entries_select on public.bonus_entries for select to authent
   using (organisation_id in (select private.payroll_organisation_ids()));
 
 revoke execute on function private.formula_part(jsonb, text[], integer), private.formula_text(jsonb, text[]), private.eval_formula(jsonb, jsonb),
-  private.bonus_round_for(uuid, boolean), private.bonus_auto_input(text, public.employees, date, date),
+  private.bonus_round_for(uuid, boolean), private.bonus_auto_input(jsonb, public.employees, date, date),
+  private.bonus_people(public.bonus_rounds), private.bonus_outdated(public.bonus_rounds),
   private.bonus_amount(public.bonus_rounds, jsonb, text), private.lock_month_runs(uuid, date), private.take_bonus(uuid)
 from public, anon, authenticated;
 do $$ declare f text; begin
   foreach f in array array[
     'save_bonus_round(uuid, uuid, text, date, date, date, jsonb, jsonb)', 'calculate_bonus_round(uuid)',
     'save_bonus_entry(uuid, uuid, jsonb, boolean, numeric, text)', 'approve_bonus_round(uuid)', 'reopen_bonus_round(uuid)',
-    'delete_bonus_round(uuid)', 'set_bonus_paid(uuid, uuid, date)'] loop
+    'delete_bonus_round(uuid)', 'bonus_round_outdated(uuid)', 'set_bonus_paid(uuid, uuid, date)'] loop
     execute format('revoke execute on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;

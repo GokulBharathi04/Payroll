@@ -40,6 +40,9 @@ select is(pg_temp.txt(pg_temp.o('-', pg_temp.c('A'), pg_temp.o('-', pg_temp.c('B
 select is(pg_temp.txt(pg_temp.o('-', pg_temp.o('-', pg_temp.c('A'), pg_temp.c('B')), pg_temp.n('1'))), 'A - B - 1', 'and no others');
 select throws_ok($$ select pg_temp.txt(pg_temp.c('C')) $$, 'P0001', 'The formula uses C, which isn''t an input', 'unknown input');
 select throws_ok($$ select pg_temp.txt('{"t":"sql","v":"1"}') $$, 'P0001', 'The formula can''t be read', 'unknown node');
+select throws_ok($$ select pg_temp.txt(pg_temp.n('000')) $$, 'P0001', 'The formula can''t be read', 'the rest of 7,000');
+select is(pg_temp.calc(pg_temp.f('if', pg_temp.o('and', pg_temp.o('>', pg_temp.c('A'), pg_temp.n('0')), pg_temp.o('/', pg_temp.n('10'), pg_temp.c('A'))), pg_temp.n('1'), pg_temp.n('2')), '{"A":0}'), 2::numeric, 'and stops at a false left side');
+select is(pg_temp.calc(pg_temp.o('or', pg_temp.o('=', pg_temp.c('A'), pg_temp.n('0')), pg_temp.o('/', pg_temp.n('10'), pg_temp.c('A'))), '{"A":0}'), 1::numeric, 'or at a true one');
 select throws_ok($$ select pg_temp.txt(pg_temp.f('pg_sleep', pg_temp.n('1'))) $$, 'P0001', 'The formula can''t be read', 'unknown function');
 select throws_ok($$ select pg_temp.txt(pg_temp.o('+', pg_temp.n('1'))) $$, 'P0001', 'The formula can''t be read', 'a missing part');
 select throws_ok($$ select pg_temp.txt(pg_temp.f('if', pg_temp.n('1'), pg_temp.n('1'))) $$, 'P0001', 'The formula can''t be read', 'if needs three');
@@ -208,6 +211,30 @@ select is((select count(*)::int from public.bonus_entries where round_id = pg_te
 select public.delete_payroll_run(pg_temp.v('mar'));
 select is((select count(*)::int from public.bonus_entries where round_id = pg_temp.v('r') and payslip_id is not null), 0, 'a deleted payroll lets go of them');
 
+-- pay counted month by month up to a limit, inputs that change their kind, and amounts that are out of date
+select throws_ok($$ select pg_temp.round(null, '[{"code":"W","label":"Wages","kind":"auto","source":"WAGES_EARNED","limit":-1}]', pg_temp.c('W')) $$, 'P0001', 'The monthly limit of W must be a number above 0', 'a limit is a positive number');
+select set_config('test.r3', pg_temp.round(null, '[{"code":"W","label":"Wages","kind":"auto","source":"WAGES_EARNED","limit":7000},{"code":"D","label":"Days","kind":"auto","source":"DAYS_PRESENT"}]',
+  pg_temp.o('+', pg_temp.c('W'), pg_temp.c('D')), '2027-03-01', '2026-04-01', '2027-03-31')::text, true);
+select public.calculate_bonus_round(pg_temp.v('r3'));
+select is((select amount from public.bonus_entries where round_id = pg_temp.v('r3') and employee_id = pg_temp.v('suresh')), 14000::numeric, 'each month up to the limit, not the whole period');
+select is(public.bonus_round_outdated(pg_temp.v('r3')), false, 'nothing changed since');
+reset role;
+update public.bonus_entries set inputs = inputs || '{"W": 1}' where round_id = pg_temp.v('r3') and employee_id = pg_temp.v('suresh');
+set local role authenticated;
+select is(public.bonus_round_outdated(pg_temp.v('r3')), true, 'pay changed after the amounts were worked out');
+select throws_ok($$ select public.approve_bonus_round(pg_temp.v('r3')) $$, 'P0001', 'Pay, attendance or staff changed since the amounts were worked out. Work them out again.', 'old figures can''t be approved');
+select public.calculate_bonus_round(pg_temp.v('r3'));
+select is(public.bonus_round_outdated(pg_temp.v('r3')), false, 'working it out again helps');
+reset role;
+update public.employees set is_active = false where id = pg_temp.v('deepa');
+set local role authenticated;
+select is(public.bonus_round_outdated(pg_temp.v('r3')), true, 'someone stopped working here');
+select public.calculate_bonus_round(pg_temp.v('r3'));
+select is((select count(*)::int from public.bonus_entries where round_id = pg_temp.v('r3') and employee_id = pg_temp.v('deepa')), 0, 'and is taken out');
+select pg_temp.round(pg_temp.v('r3'), '[{"code":"W","label":"Wages","kind":"auto","source":"WAGES_EARNED"},{"code":"D","label":"Days","kind":"typed","default":26}]', pg_temp.c('D'), '2027-03-01', '2026-04-01', '2027-03-31');
+select public.calculate_bonus_round(pg_temp.v('r3'));
+select is((select amount from public.bonus_entries where round_id = pg_temp.v('r3') and employee_id = pg_temp.v('suresh')), 26::numeric, 'an input now typed in starts from its usual value');
+
 -- who sees it
 select pg_temp.sign_in(3);
 select is((select count(*)::int from public.bonus_rounds) + (select count(*)::int from public.bonus_entries), 0, 'a manager sees nothing');
@@ -222,6 +249,7 @@ select pg_temp.sign_in(4);
 select is((select count(*)::int from public.bonus_rounds), 0, 'nor another organisation');
 select throws_ok($$ select pg_temp.round(pg_temp.v('r'), pg_temp.i(), pg_temp.simple()) $$, '42501', null, 'which can''t save');
 select throws_ok($$ select public.calculate_bonus_round(pg_temp.v('r')) $$, '42501', null, 'work out');
+select throws_ok($$ select public.bonus_round_outdated(pg_temp.v('r')) $$, '42501', null, 'check');
 select throws_ok($$ select public.save_bonus_entry(pg_temp.v('r'), pg_temp.v('suresh'), '{}', true, null, null) $$, '42501', null, 'edit');
 select throws_ok($$ select public.reopen_bonus_round(pg_temp.v('r')) $$, '42501', null, 'reopen');
 select throws_ok($$ select public.set_bonus_paid(pg_temp.v('r'), pg_temp.v('suresh'), null) $$, '42501', null, 'pay');

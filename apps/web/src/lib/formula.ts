@@ -11,9 +11,10 @@ const LEVELS = [['or'], ['and'], ['<', '<=', '>', '>=', '=', '<>'], ['+', '-'], 
 type Token = { kind: 'num' | 'word' | 'sign'; v: string; text: string };
 
 function tokens(text: string): Token[] {
+  if (/(^|[^\w.])\d{1,3}(,\d{2,3})+(?![\w.])/.test(text)) throw new Error('Write 7000, not 7,000. Between two amounts, put a space after the comma');
   const out: Token[] = [];
   for (const [, num, word, sign, other] of text.trim().matchAll(TOKEN)) {
-    if (other) throw new Error(`“${other}” can’t be used in a formula`);
+    if (other || /^0\d/.test(num ?? '')) throw new Error(`“${other ?? num}” can’t be used in a formula`);
     if (num) out.push({ kind: 'num', v: num, text: num });
     else if (word) out.push(/^(and|or)$/i.test(word) ? { kind: 'sign', v: word.toLowerCase(), text: word } : { kind: 'word', v: word, text: word });
     else out.push({ kind: 'sign', v: SIGNS[sign] ?? sign, text: sign });

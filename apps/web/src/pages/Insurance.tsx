@@ -112,7 +112,7 @@ export function PolicyPage({ id }: { id: string }) {
           { label: 'Sum insured', num: true, render: c => (c.sum_insured ?? p.sum_insured) === null ? '—' : fmtMoney(c.sum_insured ?? p.sum_insured) },
           { label: '', className: 'text-right', render: c => <Button size="sm" variant="ghost" onClick={() => setEditing(c)}>Edit</Button> },
         ]} />
-      <p className="mt-3 text-xs text-muted">The premium is part of the labour cost by outlet on the overview, spread over the days of the policy. It is never on a payslip.</p>
+      <p className="mt-3 text-xs text-muted">The premium is part of the labour cost by outlet on the overview, spread over the days of the policy. Days when nobody is covered aren’t counted. It is never on a payslip.</p>
 
       {open === 'edit' && <PolicyModal policy={p} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); toast('Policy saved'); void reload(); }} />}
       {open === 'add' && <AddPeople policy={p} staff={notCovered(staff, covers, p, today)} onClose={() => setOpen(null)}

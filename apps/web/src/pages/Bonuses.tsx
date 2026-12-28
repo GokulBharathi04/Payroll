@@ -4,7 +4,7 @@ import { useLoad, useAction } from '../lib/hooks';
 import { useOrg } from '../lib/org';
 import { fmtMoney, todayInIndia } from '../lib/format';
 import { fmtMonth } from '../lib/payroll';
-import { SOURCES, TEMPLATES, codeFrom, entryState, finalAmount, monthEnd, monthsAround, type AutoSource, type BonusEntry, type BonusInput, type BonusRound } from '../lib/bonus';
+import { PAY_SOURCES, SOURCES, TEMPLATES, codeFrom, entryState, finalAmount, monthEnd, monthsAround, type AutoSource, type BonusEntry, type BonusInput, type BonusRound } from '../lib/bonus';
 import { formulaCodes, parseFormula, type FormulaNode } from '../lib/formula';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, PageHeader, Select, StatusBadge, useToast } from '../components/ui';
 import { navigate } from '../lib/router';
@@ -40,7 +40,7 @@ export default function Bonuses() {
   );
 }
 
-type InputRow = { key: number; code: string; label: string; from: AutoSource | 'typed'; usual: string };
+type InputRow = { key: number; code: string; label: string; from: AutoSource | 'typed'; usual: string; limit: string };
 
 export function RoundModal({ round, onClose, onSaved }: { round: BonusRound | null; onClose: () => void; onSaved: (id: string) => void }) {
   const { org } = useOrg();
@@ -49,6 +49,7 @@ export function RoundModal({ round, onClose, onSaved }: { round: BonusRound | nu
   const keys = useRef(0);
   const rowsOf = (inputs: BonusInput[]): InputRow[] => inputs.map(i => ({
     key: keys.current++, code: i.code, label: i.label, from: i.kind === 'auto' ? i.source : 'typed', usual: i.kind === 'typed' && i.default !== null ? String(i.default) : '',
+    limit: i.kind === 'auto' && i.limit ? String(i.limit) : '',
   }));
   const [template, setTemplate] = useState(TEMPLATES[0].key);
   const [f, setF] = useState({
@@ -77,7 +78,10 @@ export function RoundModal({ round, onClose, onSaved }: { round: BonusRound | nu
     if (!f.name.trim()) throw new Error('Give the bonus a name');
     if (!tree || problem) throw new Error(`Check the formula: ${problem}`);
     const inputs: BonusInput[] = rows.map(r => {
-      if (r.from !== 'typed') return { code: r.code, label: r.label, kind: 'auto', source: r.from };
+      if (r.from !== 'typed') {
+        const limit = PAY_SOURCES.includes(r.from) && r.limit !== '' ? { limit: Number(r.limit) } : {};
+        return { code: r.code, label: r.label, kind: 'auto', source: r.from, ...limit };
+      }
       if (r.usual !== '' && !Number.isFinite(Number(r.usual))) throw new Error(`The usual value of ${r.label} must be a number`);
       return { code: r.code, label: r.label, kind: 'typed', default: r.usual === '' ? null : Number(r.usual) };
     });
@@ -110,11 +114,13 @@ export function RoundModal({ round, onClose, onSaved }: { round: BonusRound | nu
               onBlur={() => { if (!r.code && r.label.trim()) change(r.key, { code: codeFrom(r.label, rows.map(x => x.code)) }); }} /></Field>
             <Field label="In the formula"><input className="input font-mono text-xs" maxLength={20} value={r.code} onChange={e => change(r.key, { code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_') })} /></Field>
             <Field label="Comes from"><Select value={r.from} onChange={v => change(r.key, { from: v as InputRow['from'] })} options={[{ value: 'typed', label: 'Typed in' }, ...SOURCES]} /></Field>
-            {r.from === 'typed' ? <Field label="Usual value"><input className="input" type="number" step="any" inputMode="decimal" value={r.usual} onChange={e => change(r.key, { usual: e.target.value })} /></Field> : <span className="hidden sm:block" />}
+            {r.from === 'typed' ? <Field label="Usual value"><input className="input" type="number" step="any" inputMode="decimal" value={r.usual} onChange={e => change(r.key, { usual: e.target.value })} /></Field>
+              : PAY_SOURCES.includes(r.from) ? <Field label="Limit a month"><input className="input" type="number" min={0} step="any" inputMode="decimal" placeholder="None" value={r.limit} onChange={e => change(r.key, { limit: e.target.value })} /></Field>
+              : <span className="hidden sm:block" />}
             <Button size="sm" variant="ghost" aria-label={`Remove ${r.label || 'this line'}`} onClick={() => setRows(rs => rs.filter(x => x.key !== r.key))}>Remove</Button>
           </div>
         ))}
-        <Button size="sm" variant="secondary" disabled={rows.length >= 20} onClick={() => setRows(rs => [...rs, { key: keys.current++, code: '', label: '', from: 'typed', usual: '' }])}>Add a line</Button>
+        <Button size="sm" variant="secondary" disabled={rows.length >= 20} onClick={() => setRows(rs => [...rs, { key: keys.current++, code: '', label: '', from: 'typed', usual: '', limit: '' }])}>Add a line</Button>
       </div>
 
       <div className="mt-5">

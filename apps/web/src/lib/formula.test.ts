@@ -38,3 +38,11 @@ test('says what is wrong', () => {
 test('the inputs a formula uses', () => {
   expect(formulaCodes(parseFormula('A + min(B, A) * 2'))).toEqual(['A', 'B']);
 });
+test('7,000 is not two amounts', () => {
+  const commas = 'Write 7000, not 7,000. Between two amounts, put a space after the comma';
+  expect(() => parseFormula('min(A, 7,000)')).toThrow(commas);
+  expect(() => parseFormula('A + 1,25,000')).toThrow(commas);
+  expect(() => parseFormula('min(A, 7, 000)')).toThrow('“000” can’t be used in a formula');
+  expect(parseFormula('min(A,7000, 10)')).toEqual(fn('min', c('A'), n('7000'), n('10')));
+  expect(parseFormula('0.5')).toEqual(n('0.5'));
+});

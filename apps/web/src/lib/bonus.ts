@@ -2,7 +2,7 @@ import { addDays, isoDay } from './format';
 import type { FormulaNode } from './formula';
 
 export type AutoSource = 'DAYS_PRESENT' | 'PAID_DAYS' | 'WAGES_EARNED' | 'GROSS_EARNED' | 'BASIC_DA_EARNED' | 'MONTHS_OF_SERVICE' | 'MONTHS_IN_PERIOD';
-export type BonusInput = { code: string; label: string; kind: 'auto'; source: AutoSource } | { code: string; label: string; kind: 'typed'; default: number | null };
+export type BonusInput = { code: string; label: string; kind: 'auto'; source: AutoSource; limit?: number } | { code: string; label: string; kind: 'typed'; default: number | null };
 export type BonusRound = {
   id: string; organisation_id: string; name: string; period_from: string; period_to: string; pay_month: string; inputs: BonusInput[]; formula: FormulaNode; formula_text: string;
   status: 'draft' | 'approved'; calculated_at: string | null; approved_at: string | null;
@@ -29,11 +29,12 @@ export const TEMPLATES: { key: string; label: string; help: string; inputs: Bonu
     inputs: [{ code: 'DAYS_PRESENT', label: 'Days present', kind: 'auto', source: 'DAYS_PRESENT' }, { code: 'FULL_DAYS', label: 'Days for the full amount', kind: 'typed', default: null },
       { code: 'AMOUNT', label: 'Full amount', kind: 'typed', default: null }, { code: 'RATING', label: 'Rating', kind: 'typed', default: 1 }],
     formula: 'round(min(DAYS_PRESENT / FULL_DAYS, 1) * AMOUNT * RATING)' },
-  { key: 'percent', label: 'Percentage of wages', help: 'For a statutory bonus: fill in the monthly wage limit and the percentage from the current rules.',
-    inputs: [{ code: 'WAGES', label: 'Wages earned', kind: 'auto', source: 'WAGES_EARNED' }, { code: 'MONTHS', label: 'Months in the period', kind: 'auto', source: 'MONTHS_IN_PERIOD' },
-      { code: 'WAGE_LIMIT', label: 'Monthly wage limit', kind: 'typed', default: null }, { code: 'RATE', label: 'Percentage', kind: 'typed', default: null }],
-    formula: 'round(min(WAGES, WAGE_LIMIT * MONTHS) * RATE%)' },
+  { key: 'percent', label: 'Percentage of wages', help: 'For a statutory bonus, fill in the wage limit for a month and the percentage from the current rules.',
+    inputs: [{ code: 'WAGES', label: 'Wages earned', kind: 'auto', source: 'WAGES_EARNED' }, { code: 'RATE', label: 'Percentage', kind: 'typed', default: null }],
+    formula: 'round(WAGES * RATE%)' },
 ];
+
+export const PAY_SOURCES: string[] = ['WAGES_EARNED', 'GROSS_EARNED', 'BASIC_DA_EARNED'];   // these can have a monthly limit
 
 // Null while an input is missing.
 export const finalAmount = (e: BonusEntry): number | null =>
