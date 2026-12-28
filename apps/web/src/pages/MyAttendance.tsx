@@ -4,10 +4,10 @@ import { useAction, useLoad } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtDate, fmtNum, todayInIndia } from '../lib/format';
 import { fmtMonth } from '../lib/payroll';
-import { dayLabel, fmtClock, fmtMinutes, monthDays, STATUS, unpaidDays, WEEKDAYS, weekday, type AttendanceDay, type LeaveRequest } from '../lib/attendance';
+import { dayLabel, fmtClock, fmtMinutes, loadLeaveWaiting, monthDays, STATUS, unpaidDays, WEEKDAYS, weekday, type AttendanceDay, type LeaveRequest } from '../lib/attendance';
 import type { EmployeeLink } from '../lib/types';
 import MarkAttendance from './MarkAttendance';
-import { MonthPicker, RequestStatus } from './Attendance';
+import { LeaveStatus, MonthPicker } from './Attendance';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, PageHeader, Section, useToast } from '../components/ui';
 
 // An employee's own days and leave.
@@ -53,19 +53,23 @@ function Leave({ employee }: { employee: EmployeeLink }) {
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const { busy, error: actError, act } = useAction();
-  const { data, error, reload } = useLoad(() => run<LeaveRequest[]>(sb.from('leave_requests').select('*').eq('employee_id', employee.id)
-    .order('from_date', { ascending: false }).limit(50)), [employee.id]);
+  const { data, error, reload } = useLoad(async () => {
+    const [leaves, waiting] = await Promise.all([
+      run<LeaveRequest[]>(sb.from('leave_requests').select('*').eq('employee_id', employee.id).order('from_date', { ascending: false }).limit(50)),
+      loadLeaveWaiting(employee.organisation_id),
+    ]);
+    return { leaves, waiting };
+  }, [employee.id]);
   const cancel = (l: LeaveRequest) => act(async () => { await run(sb.rpc('cancel_leave', { p_id: l.id })); await reload(); toast('Request cancelled'); });
   return (
-    <Section title="Leave" subtitle="The owner or payroll approves it, paid or unpaid" actions={<Button size="sm" onClick={() => setAsking(true)}>Request leave</Button>}>
+    <Section title="Leave" subtitle="Your outlet’s manager or supervisor, if it has one, approves it first. Then the owner or payroll" actions={<Button size="sm" onClick={() => setAsking(true)}>Request leave</Button>}>
       <ErrorNote error={error ?? actError} />
       {!data ? !error && <Loading /> : (
-        <DataTable rows={data} rowKey={l => l.id} empty="No leave requests yet"
+        <DataTable rows={data.leaves} rowKey={l => l.id} empty="No leave requests yet"
           columns={[
             { label: 'Days', render: l => <span className="font-medium">{l.from_date === l.to_date ? fmtDate(l.from_date) : `${fmtDate(l.from_date)} to ${fmtDate(l.to_date)}`}</span> },
             { label: 'Reason', render: l => l.reason },
-            { label: 'Status', render: l => <><RequestStatus status={l.status} />{l.status === 'approved' && <span className="ml-2 text-xs text-muted">{l.is_paid ? 'Paid' : 'Unpaid'}</span>}
-              {l.decision_note && <div className="mt-1 text-xs text-muted">{l.decision_note}</div>}</> },
+            { label: 'Status', render: l => <LeaveStatus leave={l} waitsFor={data.waiting.get(l.id)?.waits_for} /> },
             { label: '', render: l => l.status === 'requested' && <Button size="sm" variant="ghost" busy={busy} onClick={() => cancel(l)}>Cancel</Button> },
           ]} />
       )}

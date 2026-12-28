@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { attendanceTabs, dayLabel, fmtClock, fmtMinutes, indiaDate, indiaTime, monthDays, needsAttention, nextMark, parsePlace, unpaidDays, weekStart, workTimes, type AttendanceDay } from './attendance';
+import { attendanceTabs, canChangeLeave, canRequestOt, dayLabel, fmtClock, fmtMinutes, indiaDate, indiaTime, leaveStep, monthDays, needsAttention, nextMark, parsePlace, unpaidDays, weekStart, workTimes, type AttendanceDay } from './attendance';
 
 const day = (o: Partial<AttendanceDay>): AttendanceDay => ({
   employee_id: 'e1', work_date: '2027-02-03', outlet_id: 'o1', shift_id: 's1', status: 'present', first_in: null, last_out: null, worked_minutes: null,
@@ -78,4 +78,26 @@ test('a location copied from a map', () => {
 test('the day in India', () => {
   expect(indiaDate('2027-02-02T19:00:00Z')).toBe('2027-02-03');
   expect(indiaDate('2027-02-02T18:00:00Z')).toBe('2027-02-02');
+});
+test('managers and supervisors ask for overtime', () => {
+  expect(canRequestOt(['supervisor'])).toBe(true);
+  expect(canRequestOt(['manager'])).toBe(true);
+  expect(canRequestOt(['payroll'])).toBe(true);
+  expect(canRequestOt(['front_desk'])).toBe(false);
+});
+test('leave says whom it waits for', () => {
+  expect(leaveStep({ status: 'requested', outlet_step: 'waiting' }, 'outlet')).toBe('With the manager or supervisor');
+  expect(leaveStep({ status: 'requested', outlet_step: 'approved' }, 'payroll')).toBe('Approved at the outlet, now with the owner or payroll');
+  expect(leaveStep({ status: 'requested', outlet_step: 'waiting' }, 'payroll')).toBe('With the owner or payroll');
+  expect(leaveStep({ status: 'rejected', outlet_step: 'refused' }, undefined)).toBe('Refused at the outlet');
+  expect(leaveStep({ status: 'rejected', outlet_step: 'approved' }, undefined)).toBeNull();
+  expect(leaveStep({ status: 'approved', outlet_step: 'approved' }, undefined)).toBeNull();
+});
+test('a refusal can be changed only when the outlet had its say or wasn’t needed', () => {
+  expect(canChangeLeave({ status: 'approved', outlet_step: 'waiting' })).toBe(true);
+  expect(canChangeLeave({ status: 'rejected', outlet_step: 'approved' })).toBe(true);
+  expect(canChangeLeave({ status: 'rejected', outlet_step: 'not_needed' })).toBe(true);
+  expect(canChangeLeave({ status: 'rejected', outlet_step: 'waiting' })).toBe(false);
+  expect(canChangeLeave({ status: 'rejected', outlet_step: 'refused' })).toBe(false);
+  expect(canChangeLeave({ status: 'cancelled', outlet_step: 'approved' })).toBe(false);
 });

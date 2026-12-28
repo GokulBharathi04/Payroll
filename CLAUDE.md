@@ -101,8 +101,13 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   The database decides time, day and outlet; the browser sends only position and photo path. A day without an "out" counts
   as worked and is flagged. No planned or usual day off: the first absence of the week is the weekly off.
 - A short day on a paid day off costs nothing.
-- Supervisors (own outlets), payroll and owner review marks, correct days and plan shifts. Managers, payroll and owner request
-  overtime. Only owner and payroll decide overtime and leave, paid or unpaid. Nobody reviews, corrects or decides their own.
+- Supervisors (own outlets), payroll and owner review marks, correct days and plan shifts. Managers and supervisors
+  (own outlets), payroll and owner request overtime; only owner and payroll decide it. Nobody reviews, corrects or decides their own.
+- Leave takes two steps (Pixie's rule): `review_leave` by a manager or supervisor of the outlet, then `decide_leave` by owner or
+  payroll, paid or unpaid. `status` stays `requested` in between; `outlet_step` holds the first step. `private.leave_approvers` works
+  out who can take it each time; nobody (no manager or supervisor there, or one of them is asking) means payroll decides alone.
+  Payroll can refuse or cancel before the outlet answers, never approve. `record_leave` stays one step, but not for days
+  the outlet refused. A waiting request follows a transfer (`private.leave_moved`).
 - Last month's attendance can be changed until the 15th (`PR001`, `PR002`), and never once that person's payroll is approved.
 - Overtime is on payslips only with `ot_in_payroll`; otherwise it is paid from `overtime_report`.
 - Photos: private bucket `attendance-photos`, `<organisation_id>/<employee_id>/<yyyy-mm>/<uuid>.jpg`, needs the employee's
@@ -166,8 +171,8 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   `organisation_members` row per role, so a person can hold several. Payroll data is visible only to `owner` and
   `payroll` (`private.payroll_organisation_ids()`). Other roles see the organisation and outlets. The front desk also has chits and
   parcel bills. A manager sees staff at their own outlets without pay (`outlet_staff`), adds employees
-  (`add_employee`), sees attendance and requests overtime, never payroll. Employees see no chits or bills beyond their own payslip. A supervisor
-  sees and fixes attendance only at the outlets in `member_outlets`.
+  (`add_employee`), sees attendance, requests overtime and answers leave first, never payroll. Employees see no chits or bills beyond their own payslip. A supervisor
+  sees and fixes attendance, requests overtime and answers leave first, only at the outlets in `member_outlets`.
   Members see only their own membership rows; owners see all of them, list them with `team_logins` and change
   them with `set_member_roles` (owner only). A staff login (linked to an employee) can only be `supervisor`,
   `manager` or `front_desk`, and can have every role taken off while keeping its employee login. A linked active employee

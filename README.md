@@ -59,7 +59,9 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
    shift aren't tracked, and their unpaid days are typed in as before.
 3. Employees mark in and out on their own phone, with a photo and their location. A mark away from the outlet waits for
    the supervisor. Supervisors can also mark for someone or correct a day.
-4. Managers request overtime and employees request leave. The owner or payroll decides, and marks leave paid or unpaid.
+4. Managers and supervisors request overtime for staff at their outlets, and the owner or payroll decides. Employees request
+   leave: their outlet's manager or supervisor approves it first, then the owner or payroll, who marks it paid or unpaid. It goes
+   straight to the owner or payroll when the outlet has no manager or supervisor, or one of them is asking.
 5. Calculating the payroll takes unpaid days from attendance. Overtime is paid separately from the overtime report, or on the
    payslip if the owner turns that on.
 

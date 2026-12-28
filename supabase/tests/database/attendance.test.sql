@@ -242,7 +242,12 @@ select throws_ok($$ select public.request_ot(pg_temp.v('suresh'), '2027-02-02', 
 select throws_ok($$ select public.decide_ot(pg_temp.v('ot'), true, 90, null) $$, '42501', null, 'and can''t approve');
 select pg_temp.sign_in(7);
 select throws_ok($$ select public.decide_ot(pg_temp.v('ot'), true, 90, null) $$, '42501', null, 'nor can a supervisor');
-select throws_ok($$ select public.request_ot(pg_temp.v('ravi'), '2027-02-03', 30, 'x') $$, '42501', null, 'who doesn''t ask for overtime either');
+select throws_ok($$ select public.request_ot(pg_temp.v('suresh'), '2027-02-03', 30, 'x') $$, '42501', null, 'who asks only for their own outlets');
+select set_config('test.ot_sup', public.request_ot(pg_temp.v('ravi'), '2027-02-03', 30, 'Big order')::text, true);
+select throws_ok($$ select public.cancel_ot(pg_temp.v('ot')) $$, '42501', null, 'can''t cancel the manager''s request');
+select lives_ok($$ select public.cancel_ot(pg_temp.v('ot_sup')) $$, 'but can take back their own');
+select pg_temp.sign_in(3);
+select throws_ok($$ select public.request_ot(pg_temp.v('arun'), '2027-02-03', 30, 'For me') $$, '42501', null, 'and never asks for themselves');
 select pg_temp.sign_in(4);
 select throws_ok($$ select public.decide_ot(pg_temp.v('ot'), true, 90, null) $$, '42501', null, 'or another organisation''s owner');
 select pg_temp.sign_in(1);
@@ -277,6 +282,7 @@ select throws_ok($$ select public.decide_leave(pg_temp.v('leave'), true, true, n
 select pg_temp.sign_in(3);
 select is((select count(*)::int from public.leave_requests), 1, 'the supervisor sees it');
 select throws_ok($$ select public.decide_leave(pg_temp.v('leave'), true, true, null) $$, '42501', null, 'but can''t decide');
+select public.review_leave(pg_temp.v('leave'), true, null);
 select pg_temp.sign_in(7);
 select is((select count(*)::int from public.leave_requests), 0, 'another outlet''s doesn''t see it');
 select pg_temp.sign_in(1);
@@ -508,8 +514,8 @@ select is((select w.source from public.payslip_worked_days w join public.payslip
 
 -- leave that crosses into an approved payroll (February is approved above)
 reset role;
-insert into public.leave_requests (organisation_id, employee_id, outlet_id, from_date, to_date, reason, requested_by)
-  values (pg_temp.v('org'), pg_temp.v('anitha'), pg_temp.v('main'), '2027-02-26', '2027-03-03', 'Fever', null);
+insert into public.leave_requests (organisation_id, employee_id, outlet_id, from_date, to_date, reason, requested_by, outlet_step)
+  values (pg_temp.v('org'), pg_temp.v('anitha'), pg_temp.v('main'), '2027-02-26', '2027-03-03', 'Fever', null, 'approved');
 select set_config('test.cross', (select id::text from public.leave_requests where employee_id = pg_temp.v('anitha')), true);
 set local role authenticated;
 select lives_ok($$ select public.decide_leave(pg_temp.v('cross'), true, true, null) $$, 'leave that began in an approved month can be approved');
@@ -522,7 +528,7 @@ set local role authenticated;
 select lives_ok($$ select public.decide_leave(pg_temp.v('cross'), false, null, 'No') $$, 'a waiting request can always be refused');
 select throws_ok($$ select public.decide_ot((select id from public.ot_requests where reason = 'Old'), true, null, null) $$, 'P0001', null, 'overtime for an approved month can''t be approved');
 reset role;
-insert into public.leave_requests (organisation_id, employee_id, outlet_id, from_date, to_date, reason) values (pg_temp.v('org'), pg_temp.v('vinod'), pg_temp.v('beach'), '2027-02-09', '2027-02-10', 'All in February');
+insert into public.leave_requests (organisation_id, employee_id, outlet_id, from_date, to_date, reason, outlet_step) values (pg_temp.v('org'), pg_temp.v('vinod'), pg_temp.v('beach'), '2027-02-09', '2027-02-10', 'All in February', 'approved');
 set local role authenticated;
 select throws_ok($$ select public.decide_leave((select id from public.leave_requests where reason = 'All in February'), true, false, null) $$, 'P0001', null, 'nor leave only in one');
 select lives_ok($$ select public.decide_leave((select id from public.leave_requests where reason = 'All in February'), false, null, 'Late') $$, 'though that can be refused');

@@ -32,8 +32,24 @@ export type OtRequest = {
 };
 export type LeaveRequest = {
   id: string; employee_id: string; outlet_id: string; from_date: string; to_date: string; reason: string; status: RequestStatus;
-  is_paid: boolean | null; decision_note: string | null;
+  is_paid: boolean | null; decision_note: string | null; outlet_step: 'waiting' | 'approved' | 'refused' | 'not_needed'; outlet_step_note: string | null;
 };
+// From leave_waiting: whom a waiting request waits for, and whether the signed-in person can take the outlet's step.
+export type LeaveWaiting = { id: string; waits_for: 'outlet' | 'payroll'; can_review: boolean };
+type LeaveState = Pick<LeaveRequest, 'status' | 'outlet_step'>;
+
+export function leaveStep(l: LeaveState, waitsFor: LeaveWaiting['waits_for'] | undefined): string | null {
+  if (l.status === 'rejected' && l.outlet_step === 'refused') return 'Refused at the outlet';
+  if (l.status !== 'requested' || !waitsFor) return null;
+  if (waitsFor === 'outlet') return 'With the manager or supervisor';
+  return l.outlet_step === 'approved' ? 'Approved at the outlet, now with the owner or payroll' : 'With the owner or payroll';
+}
+// Payroll can't turn a refusal into a yes when the outlet refused it or never answered.
+export const canChangeLeave = (l: LeaveState) =>
+  l.status === 'approved' || (l.status === 'rejected' && (l.outlet_step === 'approved' || l.outlet_step === 'not_needed'));
+
+export const loadLeaveWaiting = async (orgId: string) =>
+  new Map((await run<LeaveWaiting[]>(sb.rpc('leave_waiting', { p_organisation_id: orgId }))).map(w => [w.id, w]));
 
 export const STATUS: Record<DayStatus, { label: string; short: string; tone: Tone }> = {
   present: { label: 'Present', short: 'P', tone: 'green' },
@@ -111,7 +127,7 @@ export function nextMark(marks: { kind: 'in' | 'out'; marked_at: string; review_
 export type AttendanceTab = 'today' | 'month' | 'requests' | 'plan' | 'pins' | 'overtime';
 export const canSeeAttendance = (roles: Role[]) => canRunPayroll(roles) || roles.includes('supervisor') || roles.includes('manager');
 export const canFixAttendance = (roles: Role[]) => canRunPayroll(roles) || roles.includes('supervisor');
-export const canRequestOt = (roles: Role[]) => canRunPayroll(roles) || roles.includes('manager');
+export const canRequestOt = (roles: Role[]) => canSeeAttendance(roles);
 export function attendanceTabs(roles: Role[]): { id: AttendanceTab; label: string }[] {
   if (!canSeeAttendance(roles)) return [];
   return [
