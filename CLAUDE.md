@@ -115,6 +115,12 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - Old photos: `private.request_photo_cleanup` (pg_cron, 02:20 India time) calls the `clean-up-photos` Edge Function with a
   token that works for 10 minutes (`private.job_tokens`); it deletes files older than `photo_retention_days`. It does nothing until
   `functions_url` is set in `private.app_settings`, by hand in each project. That function has `verify_jwt` off.
+- Reminders: `private.send_reminders` (pg_cron, every 5 minutes) puts what came due in the last 15 minutes in `private.reminders`
+  (unique per person, kind, day and subject, so never twice; `private.expected_shifts` says who should be at work) and calls the
+  `send-reminders` Edge Function with a job token, only when something waits. People turn them on per phone or browser
+  (`save_reminder_target`; addresses are in `private.reminder_targets`, never readable). Kinds: `mark_in`, `mark_in_late`,
+  `mark_out`, `staff_late` (supervisors), `ot_decided`. No chit reminders: employees don't see chits. The app only offers them on Android
+  when built with `GOOGLE_SERVICES_JSON` (`VITE_ANDROID_PUSH`): registering without it closes the app.
 - `private.mark_time()` is the clock for marks; tests replace it. In SQL, `least`/`greatest` ignore nulls: guard them.
 
 ## Employee files and uploads
@@ -136,11 +142,11 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 
 ## Android app
 
-- Capacitor 9 wraps the web build (`apps/web`, app id `com.pickurpixel.payroll`, no native plugins). It needs
+- Capacitor 9 wraps the web build (`apps/web`, app id `com.pickurpixel.payroll`; the one native plugin is `@capacitor/push-notifications`). It needs
   Node 24. After a web build, run `npx cap sync android`.
 - `apps/web/android` is generated. Hand edits are only in `app/build.gradle` (version, signing),
   `AndroidManifest.xml` (`allowBackup` off, so the session isn't backed up; camera and location permissions, never background
-  location: Capacitor's web view asks for them when `getUserMedia` and `navigator.geolocation` are used, so no plugins) and `MainActivity.java` (back button).
+  location: Capacitor's web view asks for them when `getUserMedia` and `navigator.geolocation` are used, so no plugins for them; Firebase settings for reminders) and `MainActivity.java` (back button).
 - `android.yml` builds the debug APK on every change and, when the four `ANDROID_*` secrets exist, a signed release
   bundle. Uploads to Google Play are by hand. Steps are in the README.
 
@@ -201,7 +207,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   Add tests for every new rule, especially isolation between organisations.
 - Web unit tests: `npm test` (vitest) in `apps/web`, run by `web-check.yml`.
 - Edge Function tests: `deno test --config supabase/functions/manage-users/deno.json supabase/functions/manage-users/`
-  and the same for `clean-up-photos`,
+  and the same for `clean-up-photos` and `send-reminders` (that one with `--allow-env=ECE_KEYLOG`),
   run by `functions-check.yml`.
 
 ## Writing style for UI text

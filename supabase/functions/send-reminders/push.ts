@@ -79,7 +79,8 @@ export function webSender(secret: string | undefined, subject: string, fetcher: 
         { vapidDetails: { subject, publicKey, privateKey }, TTL: KEEP_SECONDS, urgency: 'high', contentEncoding: 'aes128gcm' },
       );
     } catch (e) {
-      if (e instanceof SyntaxError || /vapid/i.test((e as Error).message)) throw new Error('VAPID_KEYS is not a pair of keys');
+      if (e instanceof SyntaxError) throw new Error('VAPID_KEYS is not a pair of keys');
+      if (/vapid/i.test((e as Error).message)) throw new Error(`VAPID_KEYS or its subject is wrong: ${(e as Error).message}`);
       throw new Error('This browser\'s keys can\'t be used');
     }
     const headers: Record<string, string> = {};

@@ -25,7 +25,7 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 |---|---|
 | `supabase/migrations/` | Database schema, rules engine and sample data |
 | `supabase/tests/database/` | pgTAP tests |
-| `supabase/functions/` | Edge Functions (`manage-users` creates and resets logins, `clean-up-photos` deletes old attendance photos) |
+| `supabase/functions/` | Edge Functions (`manage-users` creates and resets logins, `clean-up-photos` deletes old attendance photos, `send-reminders` sends reminders) |
 | `apps/web/` | The web app |
 
 ## How a payroll works
@@ -84,6 +84,19 @@ payroll-dev project, so test it with test organisations only.
    signed in to GitHub.
 2. Unzip it and open `app-debug.apk` on the phone. Allow installs from that app when Android asks.
 3. To install a newer test build, uninstall the old one first: each test build is signed with a different key.
+
+### Reminders
+
+People turn reminders on themselves, on Home. Setting them up in a project takes:
+
+1. A free Firebase project with an Android app named `com.pickurpixel.payroll`. Its `google-services.json` goes in the
+   repository secret `GOOGLE_SERVICES_JSON`; the app is built without reminders until it is there.
+2. The Edge Function secrets `FCM_SERVICE_ACCOUNT` (the whole JSON of a Firebase service account key) and `VAPID_KEYS`
+   (`{"publicKey":"...","privateKey":"..."}` from `npx web-push generate-vapid-keys --json`, for browsers).
+3. `send-reminders` deployed without JWT checks, `functions_url` set as for photos, and the public key for browsers:
+   `insert into private.app_settings values ('vapid_public_key', '<publicKey>');`
+
+New `VAPID_KEYS` mean everybody with a browser has to turn reminders on again.
 
 ### Release to Google Play
 

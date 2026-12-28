@@ -96,4 +96,5 @@ Deno.test('browser: gone, failing, and not set up', async () => {
   await rejects(to(429), { message: 'The push service answered 429' });
   await rejects(webSender(undefined, 'https://payroll.example', fetch)(web), { message: 'VAPID_KEYS is not set' });
   await rejects(webSender('x', 'https://payroll.example', fetch)(web), { message: 'VAPID_KEYS is not a pair of keys' });
+  await rejects(webSender(JSON.stringify(keys), 'http://not-secure.example', fetch)(web), /^Error: VAPID_KEYS or its subject is wrong/);
 });
