@@ -32,6 +32,9 @@ import ChitGroupPage from './pages/ChitGroup';
 import Staff from './pages/Staff';
 import Attendance from './pages/Attendance';
 import MyAttendance from './pages/MyAttendance';
+import Bonuses from './pages/Bonuses';
+import BonusRoundPage from './pages/BonusRound';
+import Insurance, { PolicyPage } from './pages/Insurance';
 import OutletPhone from './pages/OutletPhone';
 import { canSeeAttendance } from './lib/attendance';
 
@@ -155,6 +158,8 @@ const NAV = [
   { to: '/uploads', label: 'Uploads', match: (p: string) => p.startsWith('/uploads') },
   { to: '/employees', label: 'Employees', match: (p: string) => p.startsWith('/employees') },
   ...DESK_MENU,
+  { to: '/bonuses', label: 'Bonuses', match: (p: string) => p.startsWith('/bonuses') },
+  { to: '/insurance', label: 'Insurance', match: (p: string) => p.startsWith('/insurance') },
   { to: '/structures', label: 'Salary structures', match: (p: string) => p.startsWith('/structures') },
   { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') },
 ];
@@ -184,6 +189,8 @@ function Shell({ value }: { value: OrgContextValue }) {
   else if (a === 'structures') page = b ? <StructurePage id={b} /> : <Structures />;
   else if (a === 'payroll') page = b ? <RunPage id={b} /> : <Runs />;
   else if (a === 'payslips' && b) page = <PayslipPage id={b} />;
+  else if (a === 'bonuses') page = b ? <BonusRoundPage key={b} id={b} /> : <Bonuses />;
+  else if (a === 'insurance') page = b ? <PolicyPage key={b} id={b} /> : <Insurance />;
   else if (a === 'settings') page = <Settings />;
   else if (a === 'uploads') page = <Uploads />;
   else page = <p className="text-muted">This page doesn’t exist. <Link to="/" className="text-teal-ink underline">Go to the overview</Link>.</p>;

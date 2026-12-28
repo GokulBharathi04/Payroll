@@ -87,6 +87,18 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - `outlet_staff` lists people helping out too (`visiting_until`). Employees see their coming moves without the reason
   through `my_outlet_moves`.
 
+## Bonus and insurance
+
+- `bonus_rounds`: named inputs (typed, or worked out from pay, attendance or service), a formula and a pay month; `bonus_entries` has one row a person.
+  The browser turns the formula into a tree (`lib/formula.ts`); the database checks it (`private.formula_text`) and works it out
+  (`private.eval_formula`). A formula is never run as code or SQL. Pay counts from approved and locked payrolls only.
+- Approving and reopening a round follow the payroll dates of its pay month; drafts change on any day. `calculate_payslip` puts approved
+  bonuses in the first earning rule with input code `BONUS` (`private.take_bonus`), never through `payslip_inputs`; without
+  such a rule the run warns (`no_bonus_rule`). A bonus is on a payslip (`payslip_id`) or paid outside payroll (`paid_on`), never both.
+- `insurance_policies` and `insurance_covers` (dated, no overlap per person): owner and payroll only, never on a payslip and never shown to
+  employees. `insurance_cost_by_outlet` adds the premium to the overview's labour cost. Owners are reminded 30 days before
+  the end (`insurance_renewal`). Documents are in `employee-files` under `<organisation_id>/insurance/`.
+
 ## Attendance, overtime and leave
 
 - Records: `attendance_marks`, `attendance_corrections`, `off_days`, `holidays`, `ot_requests`, `leave_requests`, `employee_schedules`
@@ -124,7 +136,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   (unique per person, kind, day and subject, so never twice; `private.expected_shifts` says who should be at work) and calls the
   `send-reminders` Edge Function with a job token, only when something waits. People turn them on per phone or browser
   (`save_reminder_target`; addresses are in `private.reminder_targets`, never readable). Kinds: `mark_in`, `mark_in_late`,
-  `mark_out`, `staff_late` (supervisors), `ot_decided`. No chit reminders: employees don't see chits. The app only offers them on Android
+  `mark_out`, `staff_late` (supervisors), `ot_decided`, `insurance_renewal` (owners). No chit reminders: employees don't see chits. The app only offers them on Android
   (Firebase secret `FCM_SERVICE_ACCOUNT`; browsers use a key pair the function makes, `vapid_keys` in `private.app_settings`)
   when built with `GOOGLE_SERVICES_JSON` (`VITE_ANDROID_PUSH`): registering without it closes the app.
 - `private.mark_time()` is the clock for marks; tests replace it. In SQL, `least`/`greatest` ignore nulls: guard them.

@@ -52,6 +52,15 @@ The app talks to the `payroll-dev` Supabase project by default. To use another p
 - Everyone has a job role from Settings > Job roles. Transfers and days at another outlet are on the employee's page, and
   the overview shows labour cost by outlet.
 
+### Bonus and insurance
+
+1. Add a bonus rule to each salary structure once: an earning of the type "Entered each month" with input code `BONUS`.
+2. Bonuses > New bonus: choose the months it is for and the payroll it is paid with, pick a starting formula and change it.
+3. Work out the amounts, type ratings or change single amounts, then approve (1st to 15th). Calculate that month's
+   payroll and the bonus is on the payslips. People who left are paid from the bonus page, with a bank file and a slip.
+4. Insurance: keep each group policy, its document and who it covers. The page points out staff without cover, and the
+   overview adds the premium to the labour cost.
+
 ### Attendance, overtime and leave
 
 1. Settings > Outlets: set each outlet's location. Settings > Attendance: choose the month payroll starts using attendance.

@@ -148,7 +148,7 @@ export function EmployeeForm({ open, onClose, onSaved, employee }: {
 }
 
 // Chooses one file, showing a preview of the new or saved file.
-function FilePick({ label, hint, accept, image, file, savedPath, onPick, onRemove }: {
+export function FilePick({ label, hint, accept, image, file, savedPath, onPick, onRemove }: {
   label: string; hint: string; accept: string; image?: boolean; file: File | null; savedPath: string | null | undefined;
   onPick: (f: File | null) => void; onRemove: () => void;
 }) {

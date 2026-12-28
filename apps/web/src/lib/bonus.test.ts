@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { codeFrom, entryState, finalAmount, monthsWithoutPayroll, paidOutside, type BonusEntry } from './bonus';
+import { codeFrom, entryState, finalAmount, monthEnd, monthsAround, monthsWithoutPayroll, paidOutside, type BonusEntry } from './bonus';
 
 const entry = (o: Partial<BonusEntry>): BonusEntry => ({
   round_id: 'r', employee_id: 'e', inputs: {}, amount: 1000, override_amount: null, override_note: null, included: true, payslip_id: null, paid_on: null, payslips: null, ...o,
@@ -35,4 +35,8 @@ test('a code from a name', () => {
 test('months of the period whose payroll isn’t approved', () => {
   const runs = [{ period_month: '2027-01-01', status: 'locked' }, { period_month: '2027-02-01', status: 'calculated' }, { period_month: '2027-02-01', status: 'approved' }];
   expect(monthsWithoutPayroll('2027-01-01', '2027-03-31', runs)).toEqual(['2027-02-01', '2027-03-01']);
+});
+test('months to choose from', () => {
+  expect(monthsAround('2027-01-15', 2, 1)).toEqual(['2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01']);
+  expect(monthEnd('2027-02-01')).toBe('2027-02-28');
 });

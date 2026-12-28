@@ -195,6 +195,11 @@ begin
     values (p_organisation_id, trim(p_name), p_from, p_to, p_pay_month, v_in, p_formula, v_text, (select auth.uid())) returning id into v_id;
     return v_id;
   end if;
+  -- a new usual value also replaces the old one where nobody typed another
+  for i in select n.v || jsonb_build_object('old', o.v -> 'default') from jsonb_array_elements(v_in) n(v) join jsonb_array_elements(r.inputs) o(v) on o.v ->> 'code' = n.v ->> 'code'
+           where n.v ->> 'kind' = 'typed' and o.v ->> 'kind' = 'typed' and o.v -> 'default' <> n.v -> 'default' loop
+    update public.bonus_entries b set inputs = b.inputs || jsonb_build_object(i ->> 'code', i -> 'default') where b.round_id = p_id and b.inputs -> (i ->> 'code') = i -> 'old';
+  end loop;
   update public.bonus_rounds set name = trim(p_name), period_from = p_from, period_to = p_to, pay_month = p_pay_month, inputs = v_in,
     formula = p_formula, formula_text = v_text,
     calculated_at = case when (r.period_from, r.period_to, r.inputs, r.formula) = (p_from, p_to, v_in, p_formula) then r.calculated_at end

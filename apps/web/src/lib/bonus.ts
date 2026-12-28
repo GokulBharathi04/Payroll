@@ -1,10 +1,10 @@
-import { addDays } from './format';
+import { addDays, isoDay } from './format';
 import type { FormulaNode } from './formula';
 
 export type AutoSource = 'DAYS_PRESENT' | 'PAID_DAYS' | 'WAGES_EARNED' | 'GROSS_EARNED' | 'BASIC_DA_EARNED' | 'MONTHS_OF_SERVICE' | 'MONTHS_IN_PERIOD';
 export type BonusInput = { code: string; label: string; kind: 'auto'; source: AutoSource } | { code: string; label: string; kind: 'typed'; default: number | null };
 export type BonusRound = {
-  id: string; name: string; period_from: string; period_to: string; pay_month: string; inputs: BonusInput[]; formula: FormulaNode; formula_text: string;
+  id: string; organisation_id: string; name: string; period_from: string; period_to: string; pay_month: string; inputs: BonusInput[]; formula: FormulaNode; formula_text: string;
   status: 'draft' | 'approved'; calculated_at: string | null; approved_at: string | null;
 };
 export type BonusEntry = {
@@ -61,6 +61,12 @@ export function codeFrom(label: string, taken: string[]): string {
 }
 
 const nextMonth = (m: string) => `${addDays(m, 31).slice(0, 7)}-01`;
+export const monthEnd = (m: string) => addDays(nextMonth(m), -1);
+// First days of the months from `back` before today's to `ahead` after it.
+export function monthsAround(today: string, back: number, ahead: number): string[] {
+  const [y, m] = today.split('-').map(Number);
+  return Array.from({ length: back + ahead + 1 }, (_, i) => isoDay(new Date(y, m - 1 - back + i, 1)));
+}
 // Months of the period with no payroll, or with one that isn't approved yet: their pay isn't counted.
 export function monthsWithoutPayroll(from: string, to: string, runs: { period_month: string; status: string }[]): string[] {
   const out: string[] = [];

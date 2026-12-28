@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { coverState, notCovered, policyState, type Cover, type Policy } from './insurance';
+import { coverState, notCovered, policyState, withInsurance, type Cover, type Policy } from './insurance';
 
 const policy = (o: Partial<Policy>): Policy => ({
-  id: 'p', insurer: 'Star', policy_no: null, kind: 'group_health', sum_insured: null, premium: 1000, period_from: '2027-01-01', period_to: '2027-12-31', notes: null, document_path: null, ...o,
+  id: 'p', organisation_id: 'o', insurer: 'Star', policy_no: null, kind: 'group_health', sum_insured: null, premium: 1000, period_from: '2027-01-01', period_to: '2027-12-31', notes: null, document_path: null, ...o,
 });
 const cover = (o: Partial<Cover>): Cover => ({
   id: 'c', policy_id: 'p', employee_id: 'e1', covered_from: '2027-01-01', covered_to: null, sum_insured: null, member_no: null, nominee_name: null, nominee_relation: null, premium_share: null, ...o,
@@ -26,4 +26,11 @@ test('active staff without cover, now or later in the policy', () => {
   const staff = [{ id: 'e1', is_active: true }, { id: 'e2', is_active: true }, { id: 'e3', is_active: false }, { id: 'e4', is_active: true }];
   const covers = [cover({}), cover({ employee_id: 'e4', covered_to: '2027-03-01' })];
   expect(notCovered(staff, covers, policy({}), '2027-06-01').map(e => e.id)).toEqual(['e2', 'e4']);
+});
+test('premiums join the labour cost, also where there is no payroll', () => {
+  const rows = [{ outlet_id: 'a', payslips: 2, gross: 100, employer_cost: 110, is_final: true }];
+  expect(withInsurance(rows, [{ outlet_id: 'a', people: 2, cost: 5 }, { outlet_id: 'b', people: 1, cost: 3 }])).toEqual([
+    { ...rows[0], insurance: 5 }, { outlet_id: 'b', payslips: 0, gross: 0, employer_cost: 0, is_final: null, insurance: 3 },
+  ]);
+  expect(withInsurance(rows, [])).toEqual([{ ...rows[0], insurance: 0 }]);
 });

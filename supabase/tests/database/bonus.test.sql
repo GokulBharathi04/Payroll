@@ -121,6 +121,12 @@ select is(pg_temp.amt('suresh') || ',' || pg_temp.amt('manoj') || ',' || pg_temp
 select throws_like($$ select pg_temp.round(pg_temp.v('r'), pg_temp.i(), pg_temp.o('/', pg_temp.n('1'), pg_temp.c('RATING'))); select public.calculate_bonus_round(pg_temp.v('r')) $$,
   'The formula divides by zero for Arun Das%', 'says for whom it divides by zero');
 select is(pg_temp.amt('suresh'), 1500::numeric, 'and changes nothing');
+select pg_temp.round(pg_temp.v('r'), jsonb_set(pg_temp.i(), '{1,default}', '2'), pg_temp.simple());
+select public.calculate_bonus_round(pg_temp.v('r'));
+select is(pg_temp.amt('ravi') || ',' || pg_temp.amt('suresh') || ',' || pg_temp.amt('arun'), '2000.00,1500.00,0.00', 'a new usual value reaches everyone without their own');
+select pg_temp.round(pg_temp.v('r'), pg_temp.i(), pg_temp.simple());
+select public.calculate_bonus_round(pg_temp.v('r'));
+select is(pg_temp.amt('ravi'), 1000::numeric, 'and back');
 
 -- approval follows the payroll dates
 select pg_temp.today_is('2027-03-16');

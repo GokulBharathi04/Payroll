@@ -3,7 +3,7 @@ import { fmtDate } from './format';
 
 export type PolicyKind = 'group_health' | 'group_accident' | 'other';
 export type Policy = {
-  id: string; insurer: string; policy_no: string | null; kind: PolicyKind; sum_insured: number | null; premium: number;
+  id: string; organisation_id: string; insurer: string; policy_no: string | null; kind: PolicyKind; sum_insured: number | null; premium: number;
   period_from: string; period_to: string; notes: string | null; document_path: string | null;
 };
 export type Cover = {
@@ -34,3 +34,11 @@ export function coverState(c: Cover, p: Policy, today: string): 'past' | 'curren
 // Active staff with no cover in this policy today or later.
 export const notCovered = <T extends { id: string; is_active: boolean }>(staff: T[], covers: Cover[], p: Policy, today: string): T[] =>
   staff.filter(e => e.is_active && !covers.some(c => c.policy_id === p.id && c.employee_id === e.id && coverState(c, p, today) !== 'past'));
+
+// What an outlet's staff cost, with the insurance premiums. is_final is null where the month has no payslips.
+export type OutletCost = { outlet_id: string; payslips: number; gross: number; employer_cost: number; is_final: boolean | null };
+export function withInsurance(rows: OutletCost[], costs: { outlet_id: string; people: number; cost: number }[]): (OutletCost & { insurance: number })[] {
+  const none = costs.filter(c => !rows.some(r => r.outlet_id === c.outlet_id))
+    .map(c => ({ outlet_id: c.outlet_id, payslips: 0, gross: 0, employer_cost: 0, is_final: null }));
+  return [...rows, ...none].map(r => ({ ...r, insurance: Number(costs.find(c => c.outlet_id === r.outlet_id)?.cost ?? 0) }));
+}
