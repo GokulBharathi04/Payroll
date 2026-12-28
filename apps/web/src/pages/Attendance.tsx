@@ -6,8 +6,8 @@ import { Link } from '../lib/router';
 import { addDays, fmtDate, fmtMoney, fmtNum, todayInIndia, toNum } from '../lib/format';
 import { downloadCsv, fmtMonth } from '../lib/payroll';
 import {
-  attendanceTabs, canFixAttendance, dayLabel, fmtClock, fmtMinutes, indiaTime, loadDays, loadStaff, monthDays, needsAttention, REVIEW_REASONS,
-  shiftLabel, STATUS, unpaidDays, WEEKDAYS, weekday, workTimes, type AttendanceDay, type AttendanceTab, type DayStatus, type Mark, type Shift, type StaffMember,
+  attendanceTabs, canFixAttendance, dayLabel, fmtClock, fmtMinutes, indiaTime, leaveStep, loadDays, loadStaff, monthDays, needsAttention, REVIEW_REASONS,
+  shiftLabel, STATUS, unpaidDays, WEEKDAYS, weekday, workTimes, type AttendanceDay, type AttendanceTab, type DayStatus, type LeaveRequest, type LeaveWaiting, type Mark, type Shift, type StaffMember,
 } from '../lib/attendance';
 import { canRunPayroll } from '../lib/access';
 import { useAttendancePhoto } from '../lib/marking';
@@ -27,6 +27,19 @@ export function MonthPicker({ value, onChange }: { value: string; onChange: (m: 
 export function RequestStatus({ status }: { status: 'requested' | 'approved' | 'rejected' | 'cancelled' }) {
   const s = { requested: ['amber', 'Waiting'], approved: ['green', 'Approved'], rejected: ['red', 'Not approved'], cancelled: ['grey', 'Cancelled'] } as const;
   return <Badge tone={s[status][0]}>{s[status][1]}</Badge>;
+}
+
+// How a leave request stands, with whom it waits for and any notes.
+export function LeaveStatus({ leave: l, waitsFor }: { leave: LeaveRequest; waitsFor?: LeaveWaiting['waits_for'] }) {
+  const step = leaveStep(l, waitsFor);
+  return (
+    <>
+      <RequestStatus status={l.status} />{l.status === 'approved' && <span className="ml-2 text-xs text-muted">{l.is_paid ? 'Paid' : 'Unpaid'}</span>}
+      {step && <div className="mt-1 text-xs text-muted">{step}</div>}
+      {l.outlet_step_note && <div className="mt-1 text-xs text-muted">Outlet: {l.outlet_step_note}</div>}
+      {l.decision_note && <div className="mt-1 text-xs text-muted">{l.decision_note}</div>}
+    </>
+  );
 }
 
 // The outlets a person can choose between, with "all" when there is more than one.

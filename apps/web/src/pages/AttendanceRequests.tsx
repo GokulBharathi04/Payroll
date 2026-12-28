@@ -4,8 +4,8 @@ import { useAction, useLoad } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { addDays, fmtDate, fmtNum, todayInIndia } from '../lib/format';
 import { canRunPayroll } from '../lib/access';
-import { canFixAttendance, canRequestOt, fmtMinutes, loadStaff, type LeaveRequest, type Mark, type OtRequest, type StaffMember } from '../lib/attendance';
-import { MarkRow, RequestStatus } from './Attendance';
+import { canChangeLeave, canFixAttendance, canRequestOt, fmtMinutes, loadLeaveWaiting, loadStaff, type LeaveRequest, type Mark, type OtRequest, type StaffMember } from '../lib/attendance';
+import { LeaveStatus, MarkRow, RequestStatus } from './Attendance';
 import { Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, Section, Select, useToast } from '../components/ui';
 
 const dates = (l: LeaveRequest) => (l.from_date === l.to_date ? fmtDate(l.from_date) : `${fmtDate(l.from_date)} to ${fmtDate(l.to_date)}`);
@@ -24,19 +24,22 @@ export default function AttendanceRequests() {
   const { data, error, reload } = useLoad(async () => {
     const today = todayInIndia();
     const since = addDays(today, -62);
-    const [staff, marks, ots, leaves] = await Promise.all([
+    const [staff, marks, ots, leaves, waiting] = await Promise.all([
       loadStaff(org.id, addDays(today, -120), addDays(today, 90)),
       run<Mark[]>(sb.from('attendance_marks').select('*').eq('organisation_id', org.id).eq('review_status', 'needs_review').order('marked_at', { ascending: false }).limit(100)),
       run<OtRequest[]>(sb.from('ot_requests').select('*').eq('organisation_id', org.id).or(`status.eq.requested,work_date.gte.${since}`).order('work_date', { ascending: false })),
       run<LeaveRequest[]>(sb.from('leave_requests').select('*').eq('organisation_id', org.id).or(`status.eq.requested,to_date.gte.${since}`).order('from_date', { ascending: false })),
+      loadLeaveWaiting(org.id),
     ]);
-    return { staff, people: new Map(staff.map(s => [s.employee_id, s])), marks, ots: waitingFirst(ots), leaves: waitingFirst(leaves) };
+    return { staff, people: new Map(staff.map(s => [s.employee_id, s])), marks, ots: waitingFirst(ots), leaves: waitingFirst(leaves), waiting };
   }, [org.id]);
   if (!data) return error ? <ErrorNote error={error} /> : <Loading />;
   const name = (id: string) => data.people.get(id)?.full_name ?? 'Former employee';
   const isMe = (id: string) => data.people.get(id)?.is_me ?? false;
   const done = async (msg: string) => { setAsking(null); setOt(null); setLeave(null); await reload(); toast(msg); };
   const cancel = (fn: 'cancel_ot' | 'cancel_leave', id: string) => act(async () => { await run(sb.rpc(fn, { p_id: id })); await done('Cancelled'); });
+  // Payroll approves once the outlet has, unless the same person does both.
+  const canApprove = (l: LeaveRequest) => { const w = data.waiting.get(l.id); return !w || w.waits_for === 'payroll' || w.can_review; };
   const who = (r: { employee_id: string; outlet_id: string }) => <><span className="font-medium">{name(r.employee_id)}</span><div className="text-xs text-muted">{outletName(outlets, r.outlet_id)}</div></>;
   return (
     <>
@@ -64,25 +67,27 @@ export default function AttendanceRequests() {
             </> },
           ]} />
       </Section>
-      <Section title="Leave" subtitle={payroll ? undefined : 'The owner or payroll approves it'}
+      <Section title="Leave" subtitle={payroll ? 'The outlet’s manager or supervisor approves it first' : 'You approve it first, then the owner or payroll'}
         actions={payroll && <Button size="sm" variant="secondary" onClick={() => setAsking('leave')}>Record leave</Button>}>
         <DataTable rows={data.leaves} rowKey={l => l.id} empty="No leave requests"
           columns={[
             { label: 'Name', render: who },
             { label: 'Days', render: dates },
             { label: 'Reason', render: l => l.reason },
-            { label: 'Status', render: l => <><RequestStatus status={l.status} />{l.status === 'approved' && <span className="ml-2 text-xs text-muted">{l.is_paid ? 'Paid' : 'Unpaid'}</span>}
-              {l.decision_note && <div className="mt-1 text-xs text-muted">{l.decision_note}</div>}</> },
-            { label: '', className: 'text-right whitespace-nowrap', render: l => payroll && !isMe(l.employee_id) && l.status !== 'cancelled' && <>
+            { label: 'Status', render: l => !payroll && data.waiting.get(l.id)?.can_review   // here, not in the last column, which is off screen on a phone
+              ? <Button size="sm" onClick={() => setLeave(l)}>Answer</Button>
+              : <LeaveStatus leave={l} waitsFor={data.waiting.get(l.id)?.waits_for} /> },
+            { label: '', className: 'text-right whitespace-nowrap', render: l => payroll && !isMe(l.employee_id) && <>
               {(l.status === 'requested' || l.status === 'approved') && <Button size="sm" variant="ghost" busy={busy} onClick={() => cancel('cancel_leave', l.id)}>Cancel</Button>}
-              <Button size="sm" variant={l.status === 'requested' ? 'primary' : 'ghost'} onClick={() => setLeave(l)}>{l.status === 'requested' ? 'Decide' : 'Change'}</Button>
+              {(l.status === 'requested' || canChangeLeave(l)) && <Button size="sm" variant={l.status === 'requested' && canApprove(l) ? 'primary' : 'ghost'} onClick={() => setLeave(l)}>{l.status === 'requested' ? 'Decide' : 'Change'}</Button>}
             </> },
           ]} />
       </Section>
       {asking === 'ot' && <OtModal staff={data.staff.filter(s => !s.is_me)} onClose={() => setAsking(null)} onSaved={() => done('Overtime requested')} />}
       {asking === 'leave' && <RecordLeaveModal staff={data.staff.filter(s => !s.is_me)} onClose={() => setAsking(null)} onSaved={() => done('Leave recorded')} />}
       {ot && <DecideOtModal request={ot} name={name(ot.employee_id)} onClose={() => setOt(null)} onSaved={() => done('Saved')} />}
-      {leave && <DecideLeaveModal request={leave} name={name(leave.employee_id)} onClose={() => setLeave(null)} onSaved={() => done('Saved')} />}
+      {leave && !payroll && <ReviewLeaveModal request={leave} name={name(leave.employee_id)} onClose={() => setLeave(null)} onSaved={() => done('Saved')} />}
+      {leave && payroll && <DecideLeaveModal request={leave} canApprove={canApprove(leave)} name={name(leave.employee_id)} onClose={() => setLeave(null)} onSaved={() => done('Saved')} />}
     </>
   );
 }
@@ -146,7 +151,26 @@ function DecideOtModal({ request: o, name, onClose, onSaved }: ModalProps & { re
 
 const PAID = [{ value: 'yes', label: 'Paid' }, { value: 'no', label: 'Unpaid' }];
 
-function DecideLeaveModal({ request: l, name, onClose, onSaved }: ModalProps & { request: LeaveRequest; name: string }) {
+// The first step, at the outlet.
+function ReviewLeaveModal({ request: l, name, onClose, onSaved }: ModalProps & { request: LeaveRequest; name: string }) {
+  const [note, setNote] = useState('');
+  const { busy, error, act } = useAction();
+  const answer = (approve: boolean) => act(async () => {
+    await run(sb.rpc('review_leave', { p_id: l.id, p_approve: approve, p_note: note }));
+    await onSaved();
+  });
+  return (
+    <Modal open title={`Leave for ${name}`} onClose={onClose}
+      footer={<><Button variant="danger" busy={busy} onClick={() => answer(false)}>Don’t approve</Button><Button busy={busy} onClick={() => answer(true)}>Approve</Button></>}>
+      <ErrorNote error={error} />
+      <p className="mb-3 text-sm">{dates(l)}: {l.reason}</p>
+      <Field label="Note (optional)" hint="The employee and payroll can read it"><input className="input" value={note} onChange={e => setNote(e.target.value)} /></Field>
+      <p className="mt-3 text-xs text-muted">If you approve, the owner or payroll decides next, paid or unpaid. If you don’t, the request ends here.</p>
+    </Modal>
+  );
+}
+
+function DecideLeaveModal({ request: l, name, canApprove, onClose, onSaved }: ModalProps & { request: LeaveRequest; name: string; canApprove: boolean }) {
   const [paid, setPaid] = useState(l.is_paid === null ? '' : l.is_paid ? 'yes' : 'no');
   const [note, setNote] = useState(l.decision_note ?? '');
   const { busy, error, act } = useAction();
@@ -157,11 +181,12 @@ function DecideLeaveModal({ request: l, name, onClose, onSaved }: ModalProps & {
   });
   return (
     <Modal open title={`Leave for ${name}`} onClose={onClose}
-      footer={<><Button variant="danger" busy={busy} onClick={() => decide(false)}>Don’t approve</Button><Button busy={busy} onClick={() => decide(true)}>Approve</Button></>}>
+      footer={<><Button variant="danger" busy={busy} onClick={() => decide(false)}>Don’t approve</Button>{canApprove && <Button busy={busy} onClick={() => decide(true)}>Approve</Button>}</>}>
       <ErrorNote error={error} />
       <p className="mb-3 text-sm">{dates(l)}: {l.reason}</p>
+      {!canApprove && <p className="mb-3 text-sm text-amber-900">The outlet’s manager or supervisor hasn’t answered yet. You can approve it after they do, or refuse it now.</p>}
       <FormGrid cols={2}>
-        <Field label="Paid or unpaid"><Select value={paid} onChange={setPaid} placeholder="Choose" options={PAID} /></Field>
+        {canApprove && <Field label="Paid or unpaid"><Select value={paid} onChange={setPaid} placeholder="Choose" options={PAID} /></Field>}
         <Field label="Note (optional)"><input className="input" value={note} onChange={e => setNote(e.target.value)} /></Field>
       </FormGrid>
       <p className="mt-3 text-xs text-muted">Days in a payroll that is already approved don’t change. Correct those as arrears.</p>
