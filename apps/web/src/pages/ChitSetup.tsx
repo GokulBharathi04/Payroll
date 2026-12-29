@@ -2,13 +2,12 @@ import { useState } from 'react';
 import { sb, run } from '../lib/supabase';
 import { useLoad, useAction } from '../lib/hooks';
 import { fmtMoney } from '../lib/format';
-import { downloadCsv } from '../lib/payroll';
-import { parseCsv } from '../lib/csv';
-import { parseSchedule, readSheet, type ChitGroup, type GroupMonth, type Person } from '../lib/chits';
+import { parseSchedule, type ChitGroup, type GroupMonth, type Person } from '../lib/chits';
 import { navigate } from '../lib/router';
 import { Button, DataTable, ErrorNote, Field, Loading, Modal, Notice, Section, useToast } from '../components/ui';
 import { emptyHolder, HolderFields, holderArgs } from './ChitActions';
 import { MonthsTable } from './ChitGroup';
+import { TicketSheet } from './ChitUpload';
 
 type Ticket = { id: string; ticket_no: number; default_method: 'salary' | 'desk'; chit_ticket_holders: { employee_id: string | null; name: string | null; phone: string | null }[] };
 
@@ -17,7 +16,7 @@ export default function ChitSetup({ group: g, people, onChanged }: { group: Chit
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState<'start' | 'delete' | null>(null);
-  const { busy, error: actError, setError, act } = useAction();
+  const { busy, error: actError, act } = useAction();
   const { data, error, reload } = useLoad(async () => {
     const [tickets, months] = await Promise.all([
       run<Ticket[]>(sb.from('chit_tickets').select('id, ticket_no, default_method, chit_ticket_holders(employee_id, name, phone)').eq('group_id', g.id).order('ticket_no')),
@@ -34,15 +33,6 @@ export default function ChitSetup({ group: g, people, onChanged }: { group: Chit
   const start = () => act(async () => { await run(sb.rpc('start_chit_group', { p_group_id: g.id })); toast('The chit has started'); await onChanged(); });
   const del = () => act(async () => { await run(sb.rpc('delete_chit_group', { p_group_id: g.id })); navigate('/chits'); });
   const remove = (t: Ticket) => act(async () => { await run(sb.rpc('remove_chit_ticket', { p_ticket_id: t.id })); await reload(); });
-  const template = () => downloadCsv(`${g.name}-tickets.csv`, [['ticket', 'name', 'contact_number', 'employee_no', 'method', 'chit_month', 'paid'],
-    ...free.map(n => [n, '', '', '', 'desk', '', 0])]);
-  const importFile = (file: File | null) => act(async () => {
-    if (!file) return;
-    const rows = readSheet(parseCsv(await file.text()), g.start_month);
-    const n = await run<number>(sb.rpc('import_chit_sheet', { p_group_id: g.id, p_rows: rows }));
-    toast(`${n} tickets brought in. The chit is running.`);
-    await onChanged();
-  });
 
   return (
     <>
@@ -61,15 +51,8 @@ export default function ChitSetup({ group: g, people, onChanged }: { group: Chit
             ]} />
         ) : (
           <div className="space-y-3 text-sm">
-            <p className="text-muted">Add the tickets one by one. If this chit is already running, bring in the front desk’s sheet as a CSV file instead: it adds the tickets, what has been paid and who has taken the chit, and starts the group. Fill in the chit amounts first.</p>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className={data.months.length === g.months && !busy ? 'cursor-pointer' : 'pointer-events-none opacity-50'}>
-                <span className="inline-flex rounded-md border border-line bg-white px-3 py-2 font-medium hover:bg-slate-50">Bring in a sheet (CSV)</span>
-                <input type="file" accept=".csv,text/csv" className="sr-only" disabled={data.months.length !== g.months || busy}
-                  onChange={e => { setError(null); void importFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
-              </label>
-              <Button variant="ghost" onClick={template}>Download template</Button>
-            </div>
+            <p className="text-muted">Add the tickets one by one. If this chit is already running, bring in the front desk’s sheet as a CSV file instead: it adds the tickets, what has been paid and who has taken the chit, and starts the group.</p>
+            <TicketSheet group={g} people={people} ready={data.months.length === g.months} onSaved={onChanged} />
           </div>
         )}
       </Section>

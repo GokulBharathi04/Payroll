@@ -7,6 +7,7 @@ import { downloadCsv, fmtMonth } from '../lib/payroll';
 import { canChangeMonth, windowNotice, type PayrollWindow } from '../lib/deductions';
 import { parseCsv } from '../lib/csv';
 import { useRoute, Link } from '../lib/router';
+import ChitUpload from './ChitUpload';
 import type { Employee, Payslip, PayslipInput, PayrollRun, WorkedDay } from '../lib/types';
 import { Badge, Button, DataTable, ErrorNote, Field, Loading, Notice, PageHeader, Section, Select, Tabs, useToast } from '../components/ui';
 
@@ -31,7 +32,8 @@ const editable = (r: PayrollRun) => r.status === 'draft' || r.status === 'calcul
 export default function Uploads() {
   const { org, outlets } = useOrg();
   const route = useRoute();
-  const [kind, setKind] = useState<Kind>(route.query.get('type') === 'advances' ? 'advances' : 'attendance');
+  const type = route.query.get('type');
+  const [kind, setKind] = useState<Kind | 'chits'>(type === 'advances' || type === 'chits' ? type : 'attendance');
   const [runId, setRunId] = useState(route.query.get('run') ?? '');
 
   const runs = useLoad(() => run<PayrollRun[]>(sb.from('payroll_runs').select('*').eq('organisation_id', org.id)
@@ -48,11 +50,11 @@ export default function Uploads() {
 
   return (
     <>
-      <PageHeader title="Uploads" subtitle="Bring in a month’s attendance or advance recovery from a spreadsheet" />
-      <Tabs tabs={[{ key: 'attendance', label: 'Attendance' }, { key: 'advances', label: 'Advances' }]} value={kind}
-        onChange={k => setKind(k as Kind)} />
+      <PageHeader title="Uploads" subtitle="Bring in attendance, advance recovery or a chit from a spreadsheet" />
+      <Tabs tabs={[{ key: 'attendance', label: 'Attendance' }, { key: 'advances', label: 'Advances' }, { key: 'chits', label: 'Chits' }]} value={kind}
+        onChange={k => setKind(k as Kind | 'chits')} />
 
-      {runs.loading && !runs.data ? <Loading /> : runs.error ?? winError ? <ErrorNote error={runs.error ?? winError} /> : (
+      {kind === 'chits' ? <ChitUpload /> : runs.loading && !runs.data ? <Loading /> : runs.error ?? winError ? <ErrorNote error={runs.error ?? winError} /> : (
         <>
           <Section>
             <Field label="Payroll run" hint="Uploads go into one month’s payroll. Approved runs must be reopened first; locked runs can’t change.">

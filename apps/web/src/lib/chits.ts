@@ -82,7 +82,7 @@ function readChitMonth(v: string, start: string): number | null {
 
 // Reads the front desk's sheet. The first row has the column names.
 export function readSheet(table: string[][], startMonth: string): SheetRow[] {
-  const head = (table[0] ?? []).map(h => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
+  const head = headings(table);
   const col = (k: keyof typeof COLUMNS) => head.findIndex(h => COLUMNS[k].includes(h));
   if (col('ticket_no') < 0) throw new Error('The file needs a ticket number column');
   return table.slice(1).map((cells, i) => {
@@ -98,5 +98,53 @@ export function readSheet(table: string[][], startMonth: string): SheetRow[] {
       ticket_no: Number(cell('ticket_no')), name: cell('name'), phone: cell('phone'), employee_no: cell('employee_no').toUpperCase() || null,
       method, chit_month: taken, paid: Number(cell('paid') || 0),
     };
+  });
+}
+
+const headings = (table: string[][]) => (table[0] ?? []).map(h => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
+type GroupSize = Pick<ChitGroup, 'months' | 'tickets' | 'start_month'>;
+
+// The chit amount of each month, from a file. Without a month number column the rows are taken in order.
+export function readAmounts(table: string[][], months: number): number[] {
+  const head = headings(table);
+  const amountAt = head.findIndex(h => ['chit_amount', 'amount'].includes(h));
+  const monthAt = head.findIndex(h => ['month_no', 'month_number'].includes(h));
+  if (amountAt < 0) throw new Error('The file needs a "chit_amount" column');
+  const out: number[] = [];
+  table.slice(1).forEach((cells, i) => {
+    const no = monthAt < 0 ? i + 1 : Number(cells[monthAt]);
+    const amount = Number((cells[amountAt] ?? '').replace(/[₹,\s]/g, ''));
+    if (monthAt >= 0 && !(Number.isInteger(no) && no >= 1 && no <= months)) throw new Error(`Row ${i + 2}: the month number must be from 1 to ${months}`);
+    if (!(amount > 0)) throw new Error(`Row ${i + 2}: enter an amount above 0`);
+    if (out[no - 1] !== undefined) throw new Error(`Row ${i + 2}: month ${no} is there twice`);
+    out[no - 1] = amount;
+  });
+  if (table.length - 1 !== months) throw new Error(`The file has ${table.length - 1} amounts, but the chit runs for ${months} months`);
+  return out;
+}
+
+export const monthAmountsTemplate = (g: Pick<ChitGroup, 'months' | 'start_month'>, amounts: number[]): (string | number)[][] =>
+  [['month_no', 'month', 'chit_amount'], ...Array.from({ length: g.months }, (_, i) => {
+    const [y, m] = chitMonth(g.start_month, i + 1).split('-').map(Number);
+    const name = MONTH_NAMES[m - 1];
+    return [i + 1, `${name[0].toUpperCase()}${name.slice(1)} ${y}`, amounts[i] ?? ''];
+  })];
+
+export const ticketsTemplate = (tickets: number): (string | number)[][] =>
+  [['ticket', 'name', 'contact_number', 'employee_no', 'method', 'chit_month', 'paid'],
+    ...Array.from({ length: tickets }, (_, i) => [i + 1, '', '', '', 'desk', '', 0])];
+
+// What is wrong with each row of the sheet, or null. The database checks again when it is brought in.
+export function checkSheet(rows: SheetRow[], g: GroupSize, people: Pick<Person, 'employee_no' | 'is_active'>[], today: string): (string | null)[] {
+  return rows.map(r => {
+    if (r.ticket_no < 1 || r.ticket_no > g.tickets) return `The ticket number must be from 1 to ${g.tickets}`;
+    if (rows.filter(x => x.ticket_no === r.ticket_no).length > 1) return 'This ticket is in the file more than once';
+    if (r.employee_no && !people.some(p => p.employee_no === r.employee_no && p.is_active)) return 'No employee has this number';
+    if (!r.employee_no && (!r.name || !r.phone)) return 'Give a name and contact number, or an employee number';
+    if (!r.employee_no && r.method === 'salary') return 'Only employees can pay from their salary';
+    if (r.paid > g.months) return `Instalments paid must be from 0 to ${g.months}`;
+    if (r.chit_month !== null && (r.chit_month < 1 || r.chit_month > g.months)) return 'The chit month isn’t in this chit';
+    if (r.chit_month !== null && r.chit_month > monthNoOf(g.start_month, today)) return 'The chit month hasn’t started yet';
+    return null;
   });
 }

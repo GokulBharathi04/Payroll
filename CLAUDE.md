@@ -152,6 +152,8 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - The Uploads page (`#/uploads`) takes CSV files for one payroll run: attendance (`employee_no, lop_days, ot_hours`)
   through `import_attendance`, advance recovery (`employee_no, amount, note` → input code `ADVANCE`) through
   `import_advances`. Each import saves every row or none; employees not in the file are left unchanged.
+- Its Chits tab (`ChitUpload.tsx`) fills in a chit that hasn't started from two files, each with a template: the monthly amounts
+  (`set_chit_schedule`) and the tickets (`import_chit_sheet`, which also starts the chit). The chit's own page uses the same ticket upload.
 
 ## Employee access
 
