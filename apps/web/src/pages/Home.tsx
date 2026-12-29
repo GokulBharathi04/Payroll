@@ -1,16 +1,15 @@
 import { outletName, useOrg } from '../lib/org';
 import { ROLE_LABELS } from '../lib/access';
-import { latestPayslip } from '../lib/employee';
-import { loadMyPayslips } from '../lib/myPayslips';
+import { loadMySalaries } from '../lib/mySalary';
 import { useLoad } from '../lib/hooks';
 import { Link } from '../lib/router';
-import { fmtMoney } from '../lib/format';
 import { fmtMonth } from '../lib/payroll';
 import { canSeeAttendance } from '../lib/attendance';
 import MarkAttendance from './MarkAttendance';
+import WaitingNote from '../components/Waiting';
 import Reminders from '../components/Reminders';
 import { ErrorNote, Loading } from '../components/ui';
-import { NoPayslips } from './MyPayslips';
+import { NoSalary, SalaryAmounts } from './MySalary';
 
 // Landing page for people without payroll access: managers, supervisors, front desk, outlet devices and employees.
 export default function Home() {
@@ -18,9 +17,10 @@ export default function Home() {
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-semibold">Welcome, {employee?.full_name ?? userEmail}</h1>
+      <WaitingNote />
       {employee && <MarkAttendance employee={employee} />}
       {(employee || roles.includes('supervisor')) && <Reminders employee={!!employee} supervisor={roles.includes('supervisor')} />}
-      {employee && <LatestPayslip employeeId={employee.id} />}
+      {employee && <LatestSalary employeeId={employee.id} />}
       {roles.length > 0 && (
         <p>Your access in {org.name}: {roles.map(r => ROLE_LABELS[r]).join(', ')}.</p>
       )}
@@ -40,18 +40,17 @@ export default function Home() {
   );
 }
 
-function LatestPayslip({ employeeId }: { employeeId: string }) {
-  const { data, error } = useLoad(() => loadMyPayslips(employeeId), [employeeId]);
+function LatestSalary({ employeeId }: { employeeId: string }) {
+  const { data, error } = useLoad(() => loadMySalaries(employeeId), [employeeId]);
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
-  const latest = latestPayslip(data);
-  if (!latest) return <NoPayslips />;
+  const [latest] = data;
+  if (!latest) return <NoSalary />;
   return (
     <section className="rounded-lg border border-line bg-white p-4">
-      <h2 className="text-xs font-medium text-muted">Latest payslip</h2>
-      <p className="mt-1 font-medium">{fmtMonth(latest.period_month)}</p>
-      <p className="text-2xl font-semibold tabular-nums">{fmtMoney(latest.net_pay)}</p>
-      <Link to={`/my/payslips/${latest.id}`} className="mt-2 inline-block text-sm font-medium text-teal-ink hover:underline">View payslip</Link>
+      <h2 className="font-medium">{fmtMonth(latest.period_month)}</h2>
+      <SalaryAmounts month={latest} />
+      <Link to="/my/salary" className="mt-2 inline-block text-sm font-medium text-teal-ink hover:underline">All months</Link>
     </section>
   );
 }

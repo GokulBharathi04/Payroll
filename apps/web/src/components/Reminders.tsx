@@ -4,7 +4,7 @@ import { isNativeApp } from '../lib/platform';
 import { Button, ErrorNote } from './ui';
 
 // Turning reminders on or off for this phone or browser.
-export default function Reminders({ employee, supervisor }: { employee: boolean; supervisor: boolean }) {
+export default function Reminders({ employee, supervisor, owner = false }: { employee: boolean; supervisor: boolean; owner?: boolean }) {
   const { data: state, error, reload } = useLoad(reminderState, []);
   const { busy, error: actError, act } = useAction();
   if (!state || state === 'none') return error ? <ErrorNote error={error} /> : null;
@@ -13,6 +13,7 @@ export default function Reminders({ employee, supervisor }: { employee: boolean;
   const about = [
     employee && 'before your shift, if you forget to mark in or out, and when your overtime is decided',
     supervisor && 'when someone at your outlets hasn’t marked in',
+    owner && 'when the staff insurance is about to end',
   ].filter(Boolean).join(', and ');
   return (
     <section className="rounded-lg border border-line bg-white p-4">

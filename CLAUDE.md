@@ -87,6 +87,19 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - `outlet_staff` lists people helping out too (`visiting_until`). Employees see their coming moves without the reason
   through `my_outlet_moves`.
 
+## Bonus and insurance
+
+- `bonus_rounds`: named inputs (typed, or worked out from pay, attendance or service), a formula and a pay month; `bonus_entries` has one row a person.
+  The browser turns the formula into a tree (`lib/formula.ts`); the database checks it (`private.formula_text`) and works it out
+  (`private.eval_formula`). A formula is never run as code or SQL. Pay counts from approved and locked payrolls only,
+  each month up to an input's `limit`. A round whose pay, attendance or staff changed since it was worked out can't be approved (`private.bonus_outdated`).
+- Approving and reopening a round follow the payroll dates of its pay month; drafts change on any day. `calculate_payslip` puts approved
+  bonuses in the first earning rule with input code `BONUS` (`private.take_bonus`), never through `payslip_inputs`; without
+  such a rule the run warns (`no_bonus_rule`). A bonus is on a payslip (`payslip_id`) or paid outside payroll (`paid_on`), never both.
+- `insurance_policies` and `insurance_covers` (dated, no overlap per person): owner and payroll only, never on a payslip and never shown to
+  employees. `insurance_cost_by_outlet` adds the premium to the overview's labour cost. Owners are reminded 30 days before
+  the end (`insurance_renewal`). Documents are in `employee-files` under `<organisation_id>/insurance/`.
+
 ## Attendance, overtime and leave
 
 - Records: `attendance_marks`, `attendance_corrections`, `off_days`, `holidays`, `ot_requests`, `leave_requests`, `employee_schedules`
@@ -108,6 +121,8 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   out who can take it each time; nobody (no manager or supervisor there, or one of them is asking) means payroll decides alone.
   Payroll can refuse or cancel before the outlet answers, never approve. `record_leave` stays one step, but not for days
   the outlet refused. A waiting request follows a transfer (`private.leave_moved`).
+- What the signed-in person can answer now is counted on every screen change (`waitingForMe`, `loadWaitingForMe`) and shown on Home, Overview, the
+  menu and the Requests tab; keep new kinds of request in that count.
 - Last month's attendance can be changed until the 15th (`PR001`, `PR002`), and never once that person's payroll is approved.
 - Overtime is on payslips only with `ot_in_payroll`; otherwise it is paid from `overtime_report`.
 - Photos: private bucket `attendance-photos`, `<organisation_id>/<employee_id>/<yyyy-mm>/<uuid>.jpg`, needs the employee's
@@ -124,7 +139,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   (unique per person, kind, day and subject, so never twice; `private.expected_shifts` says who should be at work) and calls the
   `send-reminders` Edge Function with a job token, only when something waits. People turn them on per phone or browser
   (`save_reminder_target`; addresses are in `private.reminder_targets`, never readable). Kinds: `mark_in`, `mark_in_late`,
-  `mark_out`, `staff_late` (supervisors), `ot_decided`. No chit reminders: employees don't see chits. The app only offers them on Android
+  `mark_out`, `staff_late` (supervisors), `ot_decided`, `insurance_renewal` (owners). No chit reminders: employees don't see chits. The app only offers them on Android
   (Firebase secret `FCM_SERVICE_ACCOUNT`; browsers use a key pair the function makes, `vapid_keys` in `private.app_settings`)
   when built with `GOOGLE_SERVICES_JSON` (`VITE_ANDROID_PUSH`): registering without it closes the app.
 - `private.mark_time()` is the clock for marks; tests replace it. In SQL, `least`/`greatest` ignore nulls: guard them.
@@ -140,11 +155,12 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 
 ## Employee access
 
-- An employee (`employees.user_id`) reads only their own payslips, and only while the run is approved or locked
-  (`private.my_payslip_ids()`): the lines with `on_payslip`, their worked days, attendance, leave and own photo. No access to
-  runs, inputs, contracts or structures. They write only by marking attendance and requesting leave.
-- Their screens are `#/`, `#/my/payslips`, `#/my/payslips/<id>`, `#/my/attendance` and `#/my/profile`. The office and employee
-  payslip pages share `components/PayslipDocument.tsx`. Owners and payroll staff keep the office screens.
+- Pixie's rule: only owner and payroll see payslips. An employee (`employees.user_id`) sees two amounts a month, their
+  salary (net pay) and what was taken for chits, through `my_salaries`, and only while the run is approved or locked
+  (`private.my_payslip_ids()`). They also read their own attendance, leave and photo, never payslips, runs, inputs,
+  contracts or structures. They write only by marking attendance and requesting leave. Managers and supervisors see no staff pay.
+- Their screens are `#/`, `#/my/salary`, `#/my/attendance` and `#/my/profile` (`#/my/payslips`, in older links, shows the
+  salary page). Owners and payroll staff keep the office screens.
 
 ## Android app
 
@@ -171,12 +187,12 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   `organisation_members` row per role, so a person can hold several. Payroll data is visible only to `owner` and
   `payroll` (`private.payroll_organisation_ids()`). Other roles see the organisation and outlets. The front desk also has chits and
   parcel bills. A manager sees staff at their own outlets without pay (`outlet_staff`), adds employees
-  (`add_employee`), sees attendance, requests overtime and answers leave first, never payroll. Employees see no chits or bills beyond their own payslip. A supervisor
+  (`add_employee`), sees attendance, requests overtime and answers leave first, never payroll. Employees see no chits or bills beyond the chit amount in `my_salaries`. A supervisor
   sees and fixes attendance, requests overtime and answers leave first, only at the outlets in `member_outlets`.
   Members see only their own membership rows; owners see all of them, list them with `team_logins` and change
   them with `set_member_roles` (owner only). A staff login (linked to an employee) can only be `supervisor`,
   `manager` or `front_desk`, and can have every role taken off while keeping its employee login. A linked active employee
-  (`employees.user_id`) reads only their own employee row, their organisation and its outlets, and their own payslips (see Employee access).
+  (`employees.user_id`) reads only their own employee row, their organisation and its outlets, and their own salary amounts (see Employee access).
 - Edge Functions are deployed with the Supabase MCP `deploy_edge_function`; secrets live in Supabase, never in
   the repo.
 - Privileges are explicit: `anon` gets nothing; `authenticated` gets column-level grants. Runs, payslips,
@@ -202,7 +218,7 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   is deleted so its username or email can be used again; if the delete fails it is banned instead (and logged).
   It reads `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from its environment and calls the service-role-only
   `admin_*` functions. A login used by more than one organisation can't be reset from one of them.
-- Web: payroll screens show only for owner and payroll; the front desk also gets Chits and Parcel bills, managers get Attendance and Staff, supervisors get Attendance, other roles see Home, and employees also get My attendance, Payslips and Profile. Owners
+- Web: payroll screens show only for owner and payroll; the front desk also gets Chits and Parcel bills, managers get Attendance and Staff, supervisors get Attendance, other roles see Home, and employees also get My attendance, Salary and Profile. Owners
   manage the team in Settings > Team; owner and payroll create employee logins on the employee page (Portal
   login card). A Turnstile CAPTCHA shows when `VITE_TURNSTILE_SITE_KEY` is set (from the repository variable
   `TURNSTILE_SITE_KEY` in `deploy-test.yml`; the secret key lives only in Supabase).

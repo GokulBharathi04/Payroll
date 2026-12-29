@@ -6,6 +6,7 @@ import { OrgProvider, type OrgContextValue } from './lib/org';
 import type { EmployeeLink, MemberRow, Outlet } from './lib/types';
 import { ROLE_LABELS, canRunDesk, canRunPayroll, groupAccess, type OrgAccess } from './lib/access';
 import { ATTENDANCE_MENU, DESK_MENU, employeeMenu } from './lib/employee';
+import { WaitingCount } from './components/Waiting';
 import { Button, Loading, ToastProvider, cx } from './components/ui';
 import { loginGate, type LoginGate } from './lib/loginGate';
 import { forgetReminders, listenForReminders, refreshReminders, signOut } from './lib/reminders';
@@ -23,8 +24,7 @@ import PayslipPage from './pages/Payslip';
 import Settings from './pages/Settings';
 import Uploads from './pages/Uploads';
 import Home from './pages/Home';
-import MyPayslips from './pages/MyPayslips';
-import MyPayslip from './pages/MyPayslip';
+import MySalary from './pages/MySalary';
 import MyProfile from './pages/MyProfile';
 import ParcelBills from './pages/ParcelBills';
 import Chits from './pages/Chits';
@@ -32,8 +32,12 @@ import ChitGroupPage from './pages/ChitGroup';
 import Staff from './pages/Staff';
 import Attendance from './pages/Attendance';
 import MyAttendance from './pages/MyAttendance';
+import Bonuses from './pages/Bonuses';
+import BonusRoundPage from './pages/BonusRound';
+import Insurance, { PolicyPage } from './pages/Insurance';
 import OutletPhone from './pages/OutletPhone';
-import { canSeeAttendance } from './lib/attendance';
+import { canSeeAttendance, loadWaitingForMe, waitingTotal } from './lib/attendance';
+import { useLoad } from './lib/hooks';
 
 listenForReminders();
 
@@ -130,7 +134,7 @@ function SignedIn({ session }: { session: Session }) {
   const current = access.find(a => a.org.id === orgId) ?? access[0];
   if (!current) return <Onboarding onCreated={id => { writeOrgKey(id); setOrgId(id); void load(); }} />;
 
-  const value: OrgContextValue = {
+  const value: Omit<OrgContextValue, 'waiting' | 'reloadWaiting'> = {
     userId: session.user.id,
     userEmail: session.user.email ?? '',
     org: current.org,
@@ -141,11 +145,15 @@ function SignedIn({ session }: { session: Session }) {
     switchOrg: id => { writeOrgKey(id); setOrgId(id); },
     reloadOrg: load,
   };
-  return (
-    <OrgProvider value={value}>
-      {current.roles.includes('device') ? <OutletPhone /> : <Shell value={value} />}
-    </OrgProvider>
-  );
+  return <WithWaiting key={current.org.id} value={value} />;
+}
+
+// Counts what waits for this person again on every screen they open. If that fails, the screens work without the count.
+function WithWaiting({ value: v }: { value: Omit<OrgContextValue, 'waiting' | 'reloadWaiting'> }) {
+  const route = useRoute();
+  const { data: waiting, reload: reloadWaiting } = useLoad(() => loadWaitingForMe(v.org.id, v.roles, v.employee?.id ?? null), [v.org.id, v.roles, v.employee?.id, route.path]);
+  const value = { ...v, waiting, reloadWaiting };
+  return <OrgProvider value={value}>{v.roles.includes('device') ? <OutletPhone /> : <Shell value={value} />}</OrgProvider>;
 }
 
 const NAV = [
@@ -155,6 +163,8 @@ const NAV = [
   { to: '/uploads', label: 'Uploads', match: (p: string) => p.startsWith('/uploads') },
   { to: '/employees', label: 'Employees', match: (p: string) => p.startsWith('/employees') },
   ...DESK_MENU,
+  { to: '/bonuses', label: 'Bonuses', match: (p: string) => p.startsWith('/bonuses') },
+  { to: '/insurance', label: 'Insurance', match: (p: string) => p.startsWith('/insurance') },
   { to: '/structures', label: 'Salary structures', match: (p: string) => p.startsWith('/structures') },
   { to: '/settings', label: 'Settings', match: (p: string) => p.startsWith('/settings') },
 ];
@@ -163,7 +173,7 @@ function Shell({ value }: { value: OrgContextValue }) {
   const route = useRoute();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [route.path]);
-  const [a, b, c] = route.segments;
+  const [a, b] = route.segments;
   const office = canRunPayroll(value.roles);
   const nav = office ? NAV : employeeMenu(value.roles, value.employee);
 
@@ -173,7 +183,7 @@ function Shell({ value }: { value: OrgContextValue }) {
   else if (canSeeAttendance(value.roles) && a === 'attendance') page = <Attendance tab={b} />;
   else if (!office) {
     const me = value.employee;
-    if (me && a === 'my' && b === 'payslips') page = c ? <MyPayslip id={c} employee={me} /> : <MyPayslips employee={me} />;
+    if (me && a === 'my' && (b === 'salary' || b === 'payslips')) page = <MySalary employee={me} />;   // payslips: older links
     else if (me && a === 'my' && b === 'attendance') page = <MyAttendance employee={me} />;
     else if (me && a === 'my' && b === 'profile') page = <MyProfile employee={me} />;
     else if (a === 'staff' && value.roles.includes('manager')) page = <Staff />;
@@ -184,6 +194,8 @@ function Shell({ value }: { value: OrgContextValue }) {
   else if (a === 'structures') page = b ? <StructurePage id={b} /> : <Structures />;
   else if (a === 'payroll') page = b ? <RunPage id={b} /> : <Runs />;
   else if (a === 'payslips' && b) page = <PayslipPage id={b} />;
+  else if (a === 'bonuses') page = b ? <BonusRoundPage key={b} id={b} /> : <Bonuses />;
+  else if (a === 'insurance') page = b ? <PolicyPage key={b} id={b} /> : <Insurance />;
   else if (a === 'settings') page = <Settings />;
   else if (a === 'uploads') page = <Uploads />;
   else page = <p className="text-muted">This page doesn’t exist. <Link to="/" className="text-teal-ink underline">Go to the overview</Link>.</p>;
@@ -197,14 +209,14 @@ function Shell({ value }: { value: OrgContextValue }) {
             <div className="text-xs text-white/60">{value.org.name}</div>
           </div>
           <button type="button" className="rounded px-2 py-1 text-sm ring-1 ring-white/30 md:hidden" onClick={() => setMenuOpen(o => !o)}>
-            Menu
+            Menu{!menuOpen && <WaitingCount n={value.waiting ? waitingTotal(value.waiting) : 0} />}
           </button>
         </div>
         <nav className={cx('flex-col gap-0.5 px-2 pb-3 md:flex', menuOpen ? 'flex' : 'hidden')}>
           {nav.map(n => (
             <Link key={n.to} to={n.to}
               className={cx('rounded-md px-3 py-2 text-sm', n.match(route.path) ? 'bg-white/15 font-medium' : 'text-white/80 hover:bg-white/10')}>
-              {n.label}
+              {n.label}{n.to === ATTENDANCE_MENU.to && <WaitingCount n={value.waiting ? waitingTotal(value.waiting) : 0} />}
             </Link>
           ))}
           <div className="mt-4 border-t border-white/15 px-3 pt-3 text-xs text-white/60">

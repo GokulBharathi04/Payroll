@@ -14,7 +14,7 @@ const waitingFirst = <T extends { status: string }>(rows: T[]) => [...rows.filte
 
 // Marks to check, overtime and leave for the outlets a person looks after.
 export default function AttendanceRequests() {
-  const { org, outlets, roles, userId } = useOrg();
+  const { org, outlets, roles, userId, reloadWaiting } = useOrg();
   const toast = useToast();
   const [asking, setAsking] = useState<'ot' | 'leave' | null>(null);
   const [ot, setOt] = useState<OtRequest | null>(null);
@@ -36,7 +36,7 @@ export default function AttendanceRequests() {
   if (!data) return error ? <ErrorNote error={error} /> : <Loading />;
   const name = (id: string) => data.people.get(id)?.full_name ?? 'Former employee';
   const isMe = (id: string) => data.people.get(id)?.is_me ?? false;
-  const done = async (msg: string) => { setAsking(null); setOt(null); setLeave(null); await reload(); toast(msg); };
+  const done = async (msg: string) => { setAsking(null); setOt(null); setLeave(null); await Promise.all([reload(), reloadWaiting()]); toast(msg); };
   const cancel = (fn: 'cancel_ot' | 'cancel_leave', id: string) => act(async () => { await run(sb.rpc(fn, { p_id: id })); await done('Cancelled'); });
   // Payroll approves once the outlet has, unless the same person does both.
   const canApprove = (l: LeaveRequest) => { const w = data.waiting.get(l.id); return !w || w.waits_for === 'payroll' || w.can_review; };

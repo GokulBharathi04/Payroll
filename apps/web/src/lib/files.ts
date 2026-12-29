@@ -29,7 +29,8 @@ export function checkFile(file: File, accept: string): string | null {
 }
 
 // Uploads a file and removes the one it replaces. Returns the new path.
-export async function uploadEmployeeFile(orgId: string, employeeId: string, kind: 'photo' | 'id-card', file: File, replaces?: string | null) {
+// Insurance policies are kept here too, with 'insurance' in place of the employee.
+export async function uploadEmployeeFile(orgId: string, employeeId: string, kind: 'photo' | 'id-card' | 'policy', file: File, replaces?: string | null) {
   const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
   const path = `${orgId}/${employeeId}/${kind}-${Date.now()}.${ext}`;
   const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });

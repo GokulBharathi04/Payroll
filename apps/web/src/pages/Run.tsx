@@ -13,7 +13,7 @@ type Missing = { employee_id: string; full_name: string; outlet_id: string };
 type Slip = Payslip & { employees: Pick<Employee, 'full_name' | 'employee_no' | 'designation' | 'bank_account' | 'ifsc'> };
 type Note = { payslip_id: string; kind: 'marks' | 'overtime' | 'leave' | 'no_out' | 'part_shift' | 'typed' | 'no_shift'; n: number };
 type InputDef = { code: string; name: string; hint?: string };
-type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'switched_off' | 'no_parcel_rule' | 'no_chit_rule'; amount: number };
+type Warning = { payslip_id: string; kind: 'over_limit' | 'carried' | 'switched_off' | 'no_parcel_rule' | 'no_chit_rule' | 'no_bonus_rule'; amount: number };
 
 const WARNINGS: Record<Warning['kind'], string> = {
   over_limit: 'Deductions that can’t be cut are more than half of wages',
@@ -21,6 +21,13 @@ const WARNINGS: Record<Warning['kind'], string> = {
   switched_off: 'Entered for the month but switched off, so not deducted. It waits until the deduction is on again',
   no_parcel_rule: 'Parcel bills are waiting, but the salary structure has no rule to deduct them',
   no_chit_rule: 'Chit EMIs are set to come off the salary, but the salary structure has no chit rule',
+  no_bonus_rule: 'A bonus is approved for this month, but the salary structure has no bonus rule. Add one, or pay it from the bonus page',
+};
+
+// Inputs that fill themselves; typing the same amount again would count it twice.
+const OWN_ENTRIES: Record<string, string | undefined> = {
+  PARCEL: 'Entered bills are added by themselves. Only type what isn’t there.',
+  BONUS: 'Approved bonuses are added by themselves. Only type what isn’t there.',
 };
 
 const NOTES: Record<Note['kind'], string> = {
@@ -69,7 +76,7 @@ export default function RunPage({ id }: { id: string }) {
       if (r.employee_switch && !data?.settings.deductions_enabled.includes(r.employee_switch)) continue;
       const list = m.get(r.version_id) ?? [];
       if (!list.some(d => d.code === r.input_code)) {
-        list.push({ code: r.input_code, name: r.name, hint: r.input_code === 'PARCEL' ? 'Entered bills are added by themselves. Only type what isn’t there.' : undefined });
+        list.push({ code: r.input_code, name: r.name, hint: OWN_ENTRIES[r.input_code] });
       }
       m.set(r.version_id, list);
     }

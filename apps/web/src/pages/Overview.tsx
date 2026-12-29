@@ -4,15 +4,15 @@ import { useLoad, useAction } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtMoney, fmtNum, toNum } from '../lib/format';
 import { fmtMonth, PF_ESI_NOTE } from '../lib/payroll';
+import { withInsurance, type OutletCost } from '../lib/insurance';
 import type { Employee, Payslip, PayrollRun } from '../lib/types';
 import { Badge, Button, DataTable, ErrorNote, Loading, Notice, PageHeader, Section, Select, Stat, StatusBadge, useToast } from '../components/ui';
 import { OwnerCloseNotice } from './ChitClosing';
+import WaitingNote from '../components/Waiting';
 import Reminders from '../components/Reminders';
 import { Link, navigate } from '../lib/router';
 
 type RunWithSlips = PayrollRun & { payslips: Pick<Payslip, 'gross' | 'net_pay' | 'total_deductions'>[] };
-
-type OutletCost = { outlet_id: string; payslips: number; gross: number; employer_cost: number; is_final: boolean };
 
 export default function Overview() {
   const { org, outlets, reloadOrg, roles, employee } = useOrg();
@@ -48,8 +48,9 @@ export default function Overview() {
     <>
       <PageHeader title="Overview" subtitle={org.name} />
       <ErrorNote error={actError} />
+      <WaitingNote />
       <OwnerCloseNotice />
-      {(employee || roles.includes('supervisor')) && <div className="mb-4"><Reminders employee={!!employee} supervisor={roles.includes('supervisor')} /></div>}
+      {(employee || roles.includes('supervisor') || roles.includes('owner')) && <div className="mb-4"><Reminders employee={!!employee} supervisor={roles.includes('supervisor')} owner={roles.includes('owner')} /></div>}
 
       {data.employees.length === 0 && (
         <Section title="Get started">
@@ -107,12 +108,18 @@ export default function Overview() {
 function LabourCost({ months }: { months: string[] }) {
   const { org, outlets } = useOrg();
   const [month, setMonth] = useState(months[0]);
-  const { data: loaded, error } = useLoad(async () => ({
-    month, rows: await run<OutletCost[]>(sb.rpc('labour_cost_by_outlet', { p_organisation_id: org.id, p_month: month })),
-  }), [org.id, month]);
+  const { data: loaded, error } = useLoad(async () => {
+    const [costs, premiums] = await Promise.all([
+      run<OutletCost[]>(sb.rpc('labour_cost_by_outlet', { p_organisation_id: org.id, p_month: month })),
+      run<{ outlet_id: string; people: number; cost: number }[]>(sb.rpc('insurance_cost_by_outlet', { p_organisation_id: org.id, p_month: month })),
+    ]);
+    return { month, rows: withInsurance(costs, premiums) };
+  }, [org.id, month]);
   const data = loaded?.month === month ? loaded.rows : null;   // never one month's costs under another
-  const rows = [...(data ?? [])].sort((a, b) => toNum(b.employer_cost) - toNum(a.employer_cost));
-  const total = (k: 'gross' | 'employer_cost') => rows.reduce((s, r) => s + toNum(r[k]), 0);
+  const cost = (r: { employer_cost: number; insurance: number }) => toNum(r.employer_cost) + r.insurance;
+  const rows = [...(data ?? [])].sort((a, b) => cost(b) - cost(a));
+  const insured = rows.some(r => r.insurance > 0);
+  const total = (k: 'gross' | 'insurance') => rows.reduce((s, r) => s + toNum(r[k]), 0);
   return (
     <Section title="Labour cost by outlet" subtitle="By the days worked at each outlet, or the home outlet for months without attendance"
       actions={<Select className="w-44" value={month} onChange={setMonth} options={months.map(m => ({ value: m, label: fmtMonth(m) }))} />}>
@@ -123,10 +130,11 @@ function LabourCost({ months }: { months: string[] }) {
             { label: 'Outlet', render: r => <span className="font-medium">{outletName(outlets, r.outlet_id)}</span> },
             { label: 'Staff', num: true, render: r => r.payslips },
             { label: 'Gross', num: true, render: r => fmtMoney(r.gross) },
-            { label: 'Cost', num: true, render: r => <span className="font-medium">{fmtMoney(r.employer_cost)}</span> },
-            { label: 'Status', render: r => r.is_final ? <Badge tone="green">Final</Badge> : <Badge tone="amber">Not approved yet</Badge> },
+            ...(insured ? [{ label: 'Insurance', num: true, render: (r: (typeof rows)[number]) => fmtMoney(r.insurance) }] : []),
+            { label: 'Cost', num: true, render: r => <span className="font-medium">{fmtMoney(cost(r))}</span> },
+            { label: 'Status', render: r => r.is_final === null ? <Badge>No payslips</Badge> : r.is_final ? <Badge tone="green">Final</Badge> : <Badge tone="amber">Not approved yet</Badge> },
           ]}
-          footer={<tr className="font-semibold"><td>Total</td><td /><td className="num">{fmtMoney(total('gross'))}</td><td className="num">{fmtMoney(total('employer_cost'))}</td><td /></tr>} />
+          footer={<tr className="font-semibold"><td>Total</td><td /><td className="num">{fmtMoney(total('gross'))}</td>{insured && <td className="num">{fmtMoney(total('insurance'))}</td>}<td className="num">{fmtMoney(rows.reduce((s, r) => s + cost(r), 0))}</td><td /></tr>} />
       )}
     </Section>
   );

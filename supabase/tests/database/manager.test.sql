@@ -1,6 +1,6 @@
 -- Managers: add employees to their outlets and see who works there. No pay, no payroll, no chits.
 begin;
-select plan(20);
+select plan(21);
 
 insert into auth.users (id, email, aud, role) values
   ('e1000000-0000-0000-0000-000000000001', 'mgr-owner@example.com', 'authenticated', 'authenticated'),
@@ -45,6 +45,7 @@ select throws_like($$ select public.add_employee(pg_temp.v('beach'), ' ', null, 
 select throws_like($$ select public.add_employee(pg_temp.v('beach'), 'X', null, null, null) $$, '%joining%', 'and a joining date');
 select is((select count(*)::int from public.employees) + (select count(*)::int from public.employee_contracts) + (select count(*)::int from public.payslips)
         + (select count(*)::int from public.payroll_runs) + (select count(*)::int from public.chit_groups) + (select count(*)::int from public.parcel_bills), 0, 'no pay, payroll, chits or bills');
+select is((select count(*)::int from public.outlet_staff(pg_temp.v('org')) o, public.my_salaries(o.employee_id)), 0, 'or salary and chit amounts');
 select throws_ok($$ select public.create_payroll_run(pg_temp.v('org'), null, private_month.m) from (select date_trunc('month', current_date)::date as m) private_month $$, '42501', null, 'a manager can''t create a payroll');
 select throws_ok($$ select public.approve_payroll_run(pg_temp.v('run')) $$, '42501', null, 'or approve one');
 select throws_ok($$ select public.set_member_roles(pg_temp.v('org'), 'e1000000-0000-0000-0000-000000000002', '{owner}', '{}') $$, '42501', null, 'or change roles');
