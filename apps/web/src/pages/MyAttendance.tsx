@@ -4,13 +4,14 @@ import { useAction, useLoad } from '../lib/hooks';
 import { useOrg, outletName } from '../lib/org';
 import { fmtDate, fmtNum, todayInIndia } from '../lib/format';
 import { fmtMonth } from '../lib/payroll';
-import { dayLabel, fmtClock, fmtMinutes, loadLeaveWaiting, monthDays, STATUS, unpaidDays, WEEKDAYS, weekday, type AttendanceDay, type LeaveRequest } from '../lib/attendance';
+import { dayLabel, fmtClock, fmtMinutes, loadWaiting, monthDays, STATUS, unpaidDays, WEEKDAYS, weekday, type AttendanceDay, type LeaveRequest, type OtRequest } from '../lib/attendance';
 import type { EmployeeLink } from '../lib/types';
 import MarkAttendance from './MarkAttendance';
 import { LeaveStatus, MonthPicker } from './Attendance';
+import { OtModal } from './AttendanceRequests';
 import { Badge, Button, DataTable, ErrorNote, Field, FormGrid, Loading, Modal, PageHeader, Section, useToast } from '../components/ui';
 
-// An employee's own days and leave.
+// An employee's own days, overtime and leave.
 export default function MyAttendance({ employee }: { employee: EmployeeLink }) {
   const { outlets } = useOrg();
   const [month, setMonth] = useState(`${todayInIndia().slice(0, 7)}-01`);
@@ -44,8 +45,41 @@ export default function MyAttendance({ employee }: { employee: EmployeeLink }) {
         )}
         <p className="mt-2 text-xs text-muted">Daily-wage staff are also not paid for weekly offs.</p>
       </Section>
+      <Overtime employee={employee} />
       <Leave employee={employee} />
     </>
+  );
+}
+
+const STEPS = 'Your outlet’s manager or supervisor, if it has one, approves it first. Then the owner or payroll';
+
+function Overtime({ employee }: { employee: EmployeeLink }) {
+  const { userId } = useOrg();
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const { busy, error: actError, act } = useAction();
+  const { data, error, reload } = useLoad(async () => {
+    const [ots, waiting] = await Promise.all([
+      run<OtRequest[]>(sb.from('ot_requests').select('*').eq('employee_id', employee.id).order('work_date', { ascending: false }).limit(50)),
+      loadWaiting('ot_waiting', employee.organisation_id),
+    ]);
+    return { ots, waiting };
+  }, [employee.id]);
+  const cancel = (o: OtRequest) => act(async () => { await run(sb.rpc('cancel_ot', { p_id: o.id })); await reload(); toast('Request cancelled'); });
+  return (
+    <Section title="Overtime" subtitle={STEPS} actions={<Button size="sm" onClick={() => setAsking(true)}>Request overtime</Button>}>
+      <ErrorNote error={error ?? actError} />
+      {!data ? !error && <Loading /> : (
+        <DataTable rows={data.ots} rowKey={o => o.id} empty="No overtime requests yet"
+          columns={[
+            { label: 'Day', render: o => <><span className="font-medium">{fmtDate(o.work_date)}</span><div className="text-xs text-muted">{fmtMinutes(o.minutes)}</div></> },
+            { label: 'Reason', render: o => <>{o.reason}{o.requested_by !== userId && <div className="text-xs text-muted">Asked for you</div>}</> },
+            { label: 'Status', render: o => <LeaveStatus leave={o} waitsFor={data.waiting.get(o.id)?.waits_for} /> },
+            { label: '', render: o => o.status === 'requested' && o.requested_by === userId && <Button size="sm" variant="ghost" busy={busy} onClick={() => cancel(o)}>Cancel</Button> },
+          ]} />
+      )}
+      {asking && <OtModal onClose={() => setAsking(false)} onSaved={async () => { setAsking(false); await reload(); toast('Overtime requested'); }} />}
+    </Section>
   );
 }
 
@@ -56,13 +90,13 @@ function Leave({ employee }: { employee: EmployeeLink }) {
   const { data, error, reload } = useLoad(async () => {
     const [leaves, waiting] = await Promise.all([
       run<LeaveRequest[]>(sb.from('leave_requests').select('*').eq('employee_id', employee.id).order('from_date', { ascending: false }).limit(50)),
-      loadLeaveWaiting(employee.organisation_id),
+      loadWaiting('leave_waiting', employee.organisation_id),
     ]);
     return { leaves, waiting };
   }, [employee.id]);
   const cancel = (l: LeaveRequest) => act(async () => { await run(sb.rpc('cancel_leave', { p_id: l.id })); await reload(); toast('Request cancelled'); });
   return (
-    <Section title="Leave" subtitle="Your outlet’s manager or supervisor, if it has one, approves it first. Then the owner or payroll" actions={<Button size="sm" onClick={() => setAsking(true)}>Request leave</Button>}>
+    <Section title="Leave" subtitle={STEPS} actions={<Button size="sm" onClick={() => setAsking(true)}>Request leave</Button>}>
       <ErrorNote error={error ?? actError} />
       {!data ? !error && <Loading /> : (
         <DataTable rows={data.leaves} rowKey={l => l.id} empty="No leave requests yet"

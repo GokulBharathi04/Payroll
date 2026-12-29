@@ -22,6 +22,6 @@ describe('PortalLoginCard', () => {
       <OrgProvider value={value}><PortalLoginCard employee={employee} onChanged={() => {}} /></OrgProvider>);
     expect(html).toContain('Lets this person sign in to the staff portal');
     expect(html).not.toContain('payslips');
-    expect(html).toContain('kitchena-e0007');
+    expect(html).not.toContain('kitchena-e0007');   // the name comes from the database: a linked login has its own
   });
 });

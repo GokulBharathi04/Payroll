@@ -115,12 +115,14 @@ the two can later share an owner dashboard (labour cost against sales per outlet
   as worked and is flagged. No planned or usual day off: the first absence of the week is the weekly off.
 - A short day on a paid day off costs nothing.
 - Supervisors (own outlets), payroll and owner review marks, correct days and plan shifts. Managers and supervisors
-  (own outlets), payroll and owner request overtime; only owner and payroll decide it. Nobody reviews, corrects or decides their own.
+  (own outlets), payroll and owner request overtime for others; only owner and payroll decide it. Nobody reviews, corrects or decides their own.
 - Leave takes two steps (Pixie's rule): `review_leave` by a manager or supervisor of the outlet, then `decide_leave` by owner or
   payroll, paid or unpaid. `status` stays `requested` in between; `outlet_step` holds the first step. `private.leave_approvers` works
   out who can take it each time; nobody (no manager or supervisor there, or one of them is asking) means payroll decides alone.
   Payroll can refuse or cancel before the outlet answers, never approve. `record_leave` stays one step, but not for days
   the outlet refused. A waiting request follows a transfer (`private.leave_moved`).
+- Employees ask for their own overtime (`request_my_ot`) in the same two steps (Pixie's rule): `review_ot` at the outlet they work at that day, then `decide_ot`.
+  `ot_waiting` says whom it waits for. Overtime someone asks for others has `outlet_step` `not_needed`.
 - What the signed-in person can answer now is counted on every screen change (`waitingForMe`, `loadWaitingForMe`) and shown on Home, Overview, the
   menu and the Requests tab; keep new kinds of request in that count.
 - Last month's attendance can be changed until the 15th (`PR001`, `PR002`), and never once that person's payroll is approved.
@@ -160,7 +162,9 @@ the two can later share an owner dashboard (labour cost against sales per outlet
 - Pixie's rule: only owner and payroll see payslips. An employee (`employees.user_id`) sees two amounts a month, their
   salary (net pay) and what was taken for chits, through `my_salaries`, and only while the run is approved or locked
   (`private.my_payslip_ids()`). They also read their own attendance, leave and photo, never payslips, runs, inputs,
-  contracts or structures. They write only by marking attendance and requesting leave. Managers and supervisors see no staff pay.
+  contracts or structures. They write only by marking attendance and requesting overtime and leave. Managers and supervisors see no staff pay, only their own two amounts
+  when their login is linked to their employee record: a login made on the employee page, or an office login the owner links
+  in Settings > Team (`link_login`, undone with `unlink_login`).
 - Their screens are `#/`, `#/my/salary`, `#/my/attendance` and `#/my/profile` (`#/my/payslips`, in older links, shows the
   salary page). Owners and payroll staff keep the office screens.
 

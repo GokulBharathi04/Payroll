@@ -7,7 +7,7 @@ import { addDays, fmtDate, fmtMoney, fmtNum, todayInIndia, toNum } from '../lib/
 import { downloadCsv, fmtMonth } from '../lib/payroll';
 import {
   attendanceTabs, canFixAttendance, dayLabel, fmtClock, fmtMinutes, indiaTime, leaveStep, loadDays, loadStaff, monthDays, needsAttention, REVIEW_REASONS,
-  shiftLabel, STATUS, unpaidDays, waitingTotal, WEEKDAYS, weekday, workTimes, type AttendanceDay, type AttendanceTab, type DayStatus, type LeaveRequest, type LeaveWaiting, type Mark, type Shift, type StaffMember,
+  shiftLabel, STATUS, unpaidDays, waitingTotal, WEEKDAYS, weekday, workTimes, type AttendanceDay, type AttendanceTab, type DayStatus, type LeaveRequest, type LeaveWaiting, type Mark, type OtRequest, type Shift, type StaffMember,
 } from '../lib/attendance';
 import { canRunPayroll } from '../lib/access';
 import { useAttendancePhoto } from '../lib/marking';
@@ -31,11 +31,13 @@ export function RequestStatus({ status }: { status: 'requested' | 'approved' | '
 }
 
 // How a leave request stands, with whom it waits for and any notes.
-export function LeaveStatus({ leave: l, waitsFor }: { leave: LeaveRequest; waitsFor?: LeaveWaiting['waits_for'] }) {
+// Leave and overtime go through the same two steps.
+export function LeaveStatus({ leave: l, waitsFor }: { leave: LeaveRequest | OtRequest; waitsFor?: LeaveWaiting['waits_for'] }) {
   const step = leaveStep(l, waitsFor);
+  const granted = 'is_paid' in l ? (l.is_paid ? 'Paid' : 'Unpaid') : fmtMinutes(l.decided_minutes);
   return (
     <>
-      <RequestStatus status={l.status} />{l.status === 'approved' && <span className="ml-2 text-xs text-muted">{l.is_paid ? 'Paid' : 'Unpaid'}</span>}
+      <RequestStatus status={l.status} />{l.status === 'approved' && <span className="ml-2 inline-block whitespace-nowrap text-xs text-muted">{granted}</span>}
       {step && <div className="mt-1 text-xs text-muted">{step}</div>}
       {l.outlet_step_note && <div className="mt-1 text-xs text-muted">Outlet: {l.outlet_step_note}</div>}
       {l.decision_note && <div className="mt-1 text-xs text-muted">{l.decision_note}</div>}
