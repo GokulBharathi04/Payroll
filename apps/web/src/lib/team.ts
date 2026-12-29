@@ -20,6 +20,10 @@ export const needsOutlets = (roles: Role[]) => roles.includes('manager') || role
 // An outlet phone: a shared login that only marks attendance, so its role never changes.
 export const isOutletPhone = (t: Pick<TeamLogin, 'roles'>) => t.roles.includes('device');
 
+// An office login that can be linked to the person's employee record, so that they see their own salary and attendance.
+export const canLinkLogin = (t: Pick<TeamLogin, 'employee_id' | 'roles'>) =>
+  !t.employee_id && t.roles.length > 0 && t.roles.every(r => STAFF_ROLES.includes(r));
+
 export const roleChoices = (t: Pick<TeamLogin, 'employee_id'>): Role[] => (t.employee_id ? STAFF_ROLES : OFFICE_ROLES);
 
 // Checks the roles picked for a login. A staff login may have none: it keeps its employee login.
@@ -38,7 +42,7 @@ export const resetQuestion = (login: string, pin: boolean) =>
   `Reset ${login}’s ${pin ? 'PIN' : 'password'}? Their current one stops working.`;
 
 export const removeLoginQuestion = (name: string) =>
-  `Remove ${name}’s portal login? They’ll be signed out and can’t sign in. You can create a new login for them later.`;
+  `Remove ${name}’s portal login? They’ll be signed out and can’t sign in, and lose any role they have. You can create a new login for them later.`;
 
 // The account is deleted when no access is left. If it could only be blocked, its login can't be made again.
 export const removedMessage = (done: string, r: RemoveResult) =>
@@ -55,6 +59,10 @@ export const LOGIN_CODE_RE = /^[a-z0-9]{3,20}$/;
 
 export const employeeUsername = (loginCode: string, employeeNo: string) =>
   `${loginCode}-${employeeNo}`.toLowerCase();
+
+// A login made on the employee page carries their number and stays theirs. Without a role there would be nothing left of the login.
+export const canUnlinkLogin = (t: Pick<TeamLogin, 'employee_id' | 'employee_no' | 'roles' | 'login'>, loginCode: string | null) =>
+  !!t.employee_id && t.roles.length > 0 && t.login !== employeeUsername(loginCode ?? '', t.employee_no ?? '');
 
 // Calls the manage-users Edge Function; a non-2xx answer throws its { error } text.
 export async function manageUsers<T>(req: ManageUsersRequest): Promise<T> {

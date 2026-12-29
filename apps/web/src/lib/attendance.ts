@@ -26,15 +26,17 @@ export type StaffMember = {
 };
 export type Holiday = { id: string; outlet_id: string | null; holiday_date: string; name: string };
 type RequestStatus = 'requested' | 'approved' | 'rejected' | 'cancelled';
-export type OtRequest = {
+// A manager or supervisor of the outlet answers first, then the owner or payroll. For overtime they asked for themselves: not_needed.
+type OutletStep = { outlet_step: 'waiting' | 'approved' | 'refused' | 'not_needed'; outlet_step_note: string | null };
+export type OtRequest = OutletStep & {
   id: string; employee_id: string; outlet_id: string; work_date: string; minutes: number; reason: string; status: RequestStatus;
   requested_by: string | null; decided_minutes: number | null; decision_note: string | null;
 };
-export type LeaveRequest = {
+export type LeaveRequest = OutletStep & {
   id: string; employee_id: string; outlet_id: string; from_date: string; to_date: string; reason: string; status: RequestStatus;
-  is_paid: boolean | null; decision_note: string | null; outlet_step: 'waiting' | 'approved' | 'refused' | 'not_needed'; outlet_step_note: string | null;
+  is_paid: boolean | null; decision_note: string | null;
 };
-// From leave_waiting: whom a waiting request waits for, and whether the signed-in person can take the outlet's step.
+// From leave_waiting and ot_waiting: whom a waiting request waits for, and whether the signed-in person can take the outlet's step.
 export type LeaveWaiting = { id: string; waits_for: 'outlet' | 'payroll'; can_review: boolean };
 type LeaveState = Pick<LeaveRequest, 'status' | 'outlet_step'>;
 
@@ -48,21 +50,25 @@ export function leaveStep(l: LeaveState, waitsFor: LeaveWaiting['waits_for'] | u
 export const canChangeLeave = (l: LeaveState) =>
   l.status === 'approved' || (l.status === 'rejected' && (l.outlet_step === 'approved' || l.outlet_step === 'not_needed'));
 
-const leaveWaiting = (orgId: string) => run<LeaveWaiting[]>(sb.rpc('leave_waiting', { p_organisation_id: orgId }));
-export const loadLeaveWaiting = async (orgId: string) => new Map((await leaveWaiting(orgId)).map(w => [w.id, w]));
+const whoAnswers = (fn: 'leave_waiting' | 'ot_waiting', orgId: string) => run<LeaveWaiting[]>(sb.rpc(fn, { p_organisation_id: orgId }));
+export const loadWaiting = async (fn: 'leave_waiting' | 'ot_waiting', orgId: string) => new Map((await whoAnswers(fn, orgId)).map(w => [w.id, w]));
 
 // How many requests and marks the signed-in person can answer now, for the menu and the home page. Nobody answers their own.
 export type WaitingForMe = { leave: number; ot: number; marks: number };
 type OpenRequests = {
-  leaves: Pick<LeaveRequest, 'id' | 'employee_id'>[]; waiting: LeaveWaiting[]; ots: Pick<OtRequest, 'employee_id'>[]; marks: Pick<Mark, 'employee_id'>[];
+  leaves: Pick<LeaveRequest, 'id' | 'employee_id'>[]; waiting: LeaveWaiting[];
+  ots: Pick<OtRequest, 'id' | 'employee_id'>[]; otWaiting: LeaveWaiting[]; marks: Pick<Mark, 'employee_id'>[];
 };
 export function waitingForMe(roles: Role[], myEmployeeId: string | null, r: OpenRequests): WaitingForMe {
   const notMine = (x: { employee_id: string }) => x.employee_id !== myEmployeeId;
   const payroll = canRunPayroll(roles);
-  const answer = new Set(r.waiting.filter(w => w.can_review || (payroll && w.waits_for === 'payroll')).map(w => w.id));
+  const mine = (requests: { id: string; employee_id: string }[], waiting: LeaveWaiting[]) => {
+    const answer = new Set(waiting.filter(w => w.can_review || (payroll && w.waits_for === 'payroll')).map(w => w.id));
+    return canSeeAttendance(roles) ? requests.filter(x => answer.has(x.id) && (!payroll || notMine(x))).length : 0;
+  };
   return {
-    leave: canSeeAttendance(roles) ? r.leaves.filter(l => answer.has(l.id) && (!payroll || notMine(l))).length : 0,
-    ot: payroll ? r.ots.filter(notMine).length : 0,
+    leave: mine(r.leaves, r.waiting),
+    ot: mine(r.ots, r.otWaiting),
     marks: canFixAttendance(roles) ? r.marks.filter(notMine).length : 0,
   };
 }
@@ -77,13 +83,14 @@ export function waitingText(w: WaitingForMe): string | null {
 }
 export async function loadWaitingForMe(orgId: string, roles: Role[], myEmployeeId: string | null): Promise<WaitingForMe> {
   if (!canSeeAttendance(roles)) return { leave: 0, ot: 0, marks: 0 };
-  const [leaves, waiting, ots, marks] = await Promise.all([
+  const [leaves, waiting, ots, otWaiting, marks] = await Promise.all([
     run<OpenRequests['leaves']>(sb.from('leave_requests').select('id, employee_id').eq('organisation_id', orgId).eq('status', 'requested')),
-    leaveWaiting(orgId),
-    run<OpenRequests['ots']>(sb.from('ot_requests').select('employee_id').eq('organisation_id', orgId).eq('status', 'requested')),
+    whoAnswers('leave_waiting', orgId),
+    run<OpenRequests['ots']>(sb.from('ot_requests').select('id, employee_id').eq('organisation_id', orgId).eq('status', 'requested')),
+    whoAnswers('ot_waiting', orgId),
     run<OpenRequests['marks']>(sb.from('attendance_marks').select('employee_id').eq('organisation_id', orgId).eq('review_status', 'needs_review')),
   ]);
-  return waitingForMe(roles, myEmployeeId, { leaves, waiting, ots, marks });
+  return waitingForMe(roles, myEmployeeId, { leaves, waiting, ots, otWaiting, marks });
 }
 
 export const STATUS: Record<DayStatus, { label: string; short: string; tone: Tone }> = {

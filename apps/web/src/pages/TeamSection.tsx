@@ -4,10 +4,10 @@ import { useLoad, useAction } from '../lib/hooks';
 import { useOrg } from '../lib/org';
 import { ROLE_LABELS } from '../lib/access';
 import {
-  canManageLogin, hasLeft, isOutletPhone, manageUsers, OFFICE_ROLES, removedMessage, resetQuestion, roleChoices, rolesError,
+  canLinkLogin, canManageLogin, canUnlinkLogin, hasLeft, isOutletPhone, manageUsers, OFFICE_ROLES, removedMessage, resetQuestion, roleChoices, rolesError,
   type RemoveResult, type TeamLogin, needsOutlets,
 } from '../lib/team';
-import type { Role } from '../lib/types';
+import type { Employee, Role } from '../lib/types';
 import { Badge, Button, Checkbox, ErrorNote, Field, Loading, Modal, Section, Select, useToast } from '../components/ui';
 
 type Secret = { title: string; login: string; secret: string; label: string; phone?: boolean };
@@ -18,6 +18,8 @@ export default function TeamSection() {
   const [changing, setChanging] = useState<TeamLogin | null>(null);
   const [resetting, setResetting] = useState<TeamLogin | null>(null);
   const [removing, setRemoving] = useState<TeamLogin | null>(null);
+  const [linking, setLinking] = useState<TeamLogin | null>(null);
+  const [unlinking, setUnlinking] = useState<TeamLogin | null>(null);
   const [secret, setSecret] = useState<Secret | null>(null);
   const { data, error, loading, reload } = useLoad(
     () => run<TeamLogin[]>(sb.rpc('team_logins', { p_organisation_id: org.id })), [org.id]);
@@ -41,8 +43,9 @@ export default function TeamSection() {
                   <td>{t.roles.map(r => ROLE_LABELS[r] ?? r).join(', ') || '—'}</td>
                   <td>{needsOutlets(t.roles) || isOutletPhone(t) ? (t.outlet_ids.map(outletName).join(', ') || 'None') : '—'}</td>
                   <td>
-                    {t.employee_id ? `${t.employee_name ?? ''} (${t.employee_no ?? ''})` : '—'}
+                    {t.employee_id ? `${t.employee_name ?? ''} (${t.employee_no ?? ''})` : canLinkLogin(t) ? <Button size="sm" variant="ghost" onClick={() => setLinking(t)}>Link</Button> : '—'}
                     {hasLeft(t) && <span className="ml-2"><Badge>Left</Badge></span>}
+                    {canUnlinkLogin(t, org.login_code) && <Button size="sm" variant="ghost" onClick={() => setUnlinking(t)}>Unlink</Button>}
                   </td>
                   <td className="whitespace-nowrap text-right">
                     {!isOutletPhone(t) && <Button size="sm" variant="ghost" onClick={() => setChanging(t)}>Change roles</Button>}
@@ -62,6 +65,8 @@ export default function TeamSection() {
       <AddLoginModal open={adding === 'login'} onClose={() => setAdding(null)} onDone={reload} />
       {adding === 'phone' && <AddPhoneModal onClose={() => setAdding(null)} onAdded={async s => { setAdding(null); setSecret(s); await reload(); }} />}
       <ChangeRolesModal login={changing} onClose={() => setChanging(null)} onSaved={async () => { setChanging(null); await reload(); }} />
+      {linking && <LinkModal login={linking} onClose={() => setLinking(null)} onSaved={async () => { setLinking(null); await reload(); }} />}
+      {unlinking && <UnlinkModal login={unlinking} onClose={() => setUnlinking(null)} onSaved={async () => { setUnlinking(null); await reload(); }} />}
       <ResetModal login={resetting} onClose={() => setResetting(null)} onReset={s => { setResetting(null); setSecret(s); }} />
       <RemoveModal login={removing} onClose={() => setRemoving(null)} onRemoved={async () => { setRemoving(null); await reload(); }} />
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
@@ -198,6 +203,46 @@ function ChangeRolesForm({ login, onClose, onSaved }: { login: TeamLogin; onClos
         {staff && <p className="text-sm text-muted">This is an employee login: it can be front desk, a manager or a supervisor. With no role ticked they keep their employee login.</p>}
         <RoleChoices choices={choices} roles={roles} outletIds={outletIds} onRoles={setRoles} onOutlets={setOutletIds} />
       </div>
+    </Modal>
+  );
+}
+
+// Links an office login to the person's employee record. They then see their own salary, chit amount, attendance and leave.
+function LinkModal({ login, onClose, onSaved }: { login: TeamLogin; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { org } = useOrg();
+  const toast = useToast();
+  const [person, setPerson] = useState('');
+  const { busy, error: actError, act } = useAction();
+  const { data, error } = useLoad(() => run<Pick<Employee, 'id' | 'employee_no' | 'full_name'>[]>(sb.from('employees').select('id, employee_no, full_name')
+    .eq('organisation_id', org.id).eq('is_active', true).is('user_id', null).order('full_name')), [org.id]);
+  const save = () => act(async () => {
+    if (!person) throw new Error('Choose the person');
+    await run(sb.rpc('link_login', { p_organisation_id: org.id, p_user_id: login.user_id, p_employee_id: person }));
+    toast('Login linked');
+    await onSaved();
+  });
+  return (
+    <Modal open title={`Link ${login.login} to an employee`} onClose={onClose}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Link</Button></>}>
+      <ErrorNote error={error ?? actError} />
+      <p className="mb-3 text-sm">Whoever uses this login will see this person’s salary, chit amount, attendance and leave, so choose their own record.</p>
+      <Field label="Employee" hint="Only people without a login are listed">
+        <Select value={person} onChange={setPerson} placeholder="Choose" options={(data ?? []).map(e => ({ value: e.id, label: `${e.full_name} (${e.employee_no})` }))} />
+      </Field>
+    </Modal>
+  );
+}
+
+function UnlinkModal({ login, onClose, onSaved }: { login: TeamLogin; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { org } = useOrg();
+  const toast = useToast();
+  const { busy, error, act } = useAction();
+  const save = () => act(async () => { await run(sb.rpc('unlink_login', { p_organisation_id: org.id, p_user_id: login.user_id })); toast('Login unlinked'); await onSaved(); });
+  return (
+    <Modal open title="Unlink login" onClose={onClose}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Unlink</Button></>}>
+      <ErrorNote error={error} />
+      <p className="text-sm">{login.login} keeps its roles but no longer shows {login.employee_name}’s salary and attendance.</p>
     </Modal>
   );
 }

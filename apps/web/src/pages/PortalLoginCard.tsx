@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useAction } from '../lib/hooks';
+import { sb, run } from '../lib/supabase';
+import { useAction, useLoad } from '../lib/hooks';
 import { useOrg } from '../lib/org';
-import { employeeUsername, manageUsers, removedMessage, removeLoginQuestion, resetQuestion, type RemoveResult } from '../lib/team';
+import { manageUsers, removedMessage, removeLoginQuestion, resetQuestion, type RemoveResult } from '../lib/team';
 import type { Employee } from '../lib/types';
 import { Button, ErrorNote, Modal, Section, useToast } from '../components/ui';
 
@@ -16,8 +17,10 @@ export default function PortalLoginCard({ employee, onChanged }: { employee: Emp
   const [confirmReset, setConfirmReset] = useState(false);
   const { busy, error, setError, act } = useAction();
 
-  const username = org.login_code ? employeeUsername(org.login_code, employee.employee_no) : '';
   const userId = employee.user_id;
+  // A login linked in Settings > Team keeps its own name.
+  const { data: login, error: loginError } = useLoad(async () => (userId ? run<string | null>(sb.rpc('employee_login_name', { p_employee_id: employee.id })) : null), [employee.id, userId]);
+  const username = login ?? '…';
 
   const create = () => act(async () => {
     const r = await manageUsers<{ username: string; pin: string }>({ action: 'create_employee_login', employee_id: employee.id });
@@ -43,7 +46,7 @@ export default function PortalLoginCard({ employee, onChanged }: { employee: Emp
   };
 
   let body;
-  if (!org.login_code) {
+  if (!org.login_code && !userId) {
     body = <p className="text-sm text-muted">Set a login code in <a href="#/settings" className="text-teal-ink underline">Settings</a> before creating staff logins.</p>;
   } else if (!userId && !employee.is_active) {
     body = <p className="text-sm text-muted">This person has left, so they can’t have a login.</p>;
@@ -69,7 +72,7 @@ export default function PortalLoginCard({ employee, onChanged }: { employee: Emp
   return (
     <Section title="Portal login" subtitle="Lets this person sign in to the staff portal">
       <div className="p-4">
-        <ErrorNote error={removing || confirmReset ? null : error} />
+        <ErrorNote error={removing || confirmReset ? null : error ?? loginError} />
         {shown && (
           <div className="mb-3 rounded-md border border-line bg-slate-50 p-3 text-sm">
             <p>Username: <span className="font-medium">{shown.username}</span></p>

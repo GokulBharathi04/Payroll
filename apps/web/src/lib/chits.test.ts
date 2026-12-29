@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { chitMonth, latestCloseRequest, monthNoOf, parseSchedule, readSheet } from './chits';
+import { checkSheet, monthAmountsTemplate, readAmounts, ticketsTemplate, chitMonth, latestCloseRequest, monthNoOf, parseSchedule, readSheet } from './chits';
 
 test('a schedule pasted from a sheet', () => {
   expect(parseSchedule('₹1,55,000\n1,58,000.00\n\n 161000 ')).toEqual([155000, 158000, 161000]);
@@ -49,4 +49,38 @@ test('the latest request to close a group', () => {
   expect(latestCloseRequest(null)).toBeNull();
   expect(latestCloseRequest([r('declined', '2026-12-01'), r('waiting', '2026-12-02')])?.status).toBe('waiting');
   expect(latestCloseRequest([r('declined', '2026-12-01'), r('cancelled', '2026-12-02')])).toBeNull();
+});
+
+const group = { months: 3, tickets: 2, start_month: '2026-11-01' };
+test('the monthly amounts from a file', () => {
+  expect(readAmounts([['month_no', 'month', 'chit_amount'], ['2', 'Dec 2026', '1,58,000'], ['1', 'Nov 2026', '₹1,55,000'], ['3', 'Jan 2027', '161000']], 3)).toEqual([155000, 158000, 161000]);
+  expect(readAmounts([['Chit amount'], ['1000'], ['2000'], ['3000']], 3)).toEqual([1000, 2000, 3000]);   // no month column: in order
+});
+test('mistakes in the monthly amounts', () => {
+  expect(() => readAmounts([['month_no'], ['1']], 1)).toThrow('The file needs a "chit_amount" column');
+  expect(() => readAmounts([['chit_amount'], ['1000']], 3)).toThrow('The file has 1 amounts, but the chit runs for 3 months');
+  expect(() => readAmounts([['month_no', 'chit_amount'], ['1', '1000'], ['2', '']], 2)).toThrow('Row 3: enter an amount above 0');
+  expect(() => readAmounts([['month_no', 'chit_amount'], ['1', '1000'], ['1', '1000']], 2)).toThrow('Row 3: month 1 is there twice');
+  expect(() => readAmounts([['month_no', 'chit_amount'], ['1', '1000'], ['5', '1000']], 2)).toThrow('Row 3: the month number must be from 1 to 2');
+});
+test('both templates can be read back', () => {
+  expect(monthAmountsTemplate(group, [155000, 158000, 161000])).toEqual([['month_no', 'month', 'chit_amount'], [1, 'Nov 2026', 155000], [2, 'Dec 2026', 158000], [3, 'Jan 2027', 161000]]);
+  expect(monthAmountsTemplate(group, [])[1]).toEqual([1, 'Nov 2026', '']);
+  expect(readAmounts(monthAmountsTemplate(group, [1, 2, 3]).map(r => r.map(String)), 3)).toEqual([1, 2, 3]);
+  const t = ticketsTemplate(2);
+  expect(t).toEqual([['ticket', 'name', 'contact_number', 'employee_no', 'method', 'chit_month', 'paid'], [1, '', '', '', 'desk', '', 0], [2, '', '', '', 'desk', '', 0]]);
+  expect(readSheet(t.map(r => r.map(String)), '2026-11-01')).toHaveLength(2);
+});
+test('each ticket in the sheet is checked before saving', () => {
+  const row = (o: Partial<ReturnType<typeof readSheet>[number]>) => ({ ticket_no: 1, name: 'Asha', phone: '98470 1', employee_no: null, method: 'desk' as const, chit_month: null, paid: 0, ...o });
+  const people = [{ employee_no: 'E0001', is_active: true }];
+  const check = (...rows: Parameters<typeof row>[0][]) => checkSheet(rows.map(row), group, people, '2026-12-10');
+  expect(check({}, { ticket_no: 2, employee_no: 'E0001', name: '', phone: '', method: 'salary', chit_month: 2, paid: 2 })).toEqual([null, null]);
+  expect(check({}, {})).toEqual(['This ticket is in the file more than once', 'This ticket is in the file more than once']);
+  expect(check({ ticket_no: 3 })).toEqual(['The ticket number must be from 1 to 2']);
+  expect(check({ name: '' })).toEqual(['Give a name and contact number, or an employee number']);
+  expect(check({ employee_no: 'E0009' })).toEqual(['No employee has this number']);
+  expect(check({ method: 'salary' })).toEqual(['Only employees can pay from their salary']);
+  expect(check({ paid: 4 })).toEqual(['Instalments paid must be from 0 to 3']);
+  expect(check({ chit_month: 3 })).toEqual(['The chit month hasn’t started yet']);
 });

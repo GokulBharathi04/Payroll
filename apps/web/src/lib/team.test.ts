@@ -6,7 +6,7 @@ vi.mock('./supabase', () => ({
 
 import { sb } from './supabase';
 import {
-  canManageLogin, employeeUsername, hasLeft, LOGIN_CODE_RE, manageUsers, OFFICE_ROLES, removedMessage,
+  canLinkLogin, canManageLogin, canUnlinkLogin, employeeUsername, hasLeft, LOGIN_CODE_RE, manageUsers, OFFICE_ROLES, removedMessage,
   removeLoginQuestion, resetQuestion, roleChoices, rolesError, STAFF_ROLES, type TeamLogin,
 } from './team';
 
@@ -95,7 +95,7 @@ describe('team list', () => {
 describe('removing a login', () => {
   it('says the login can be made again later', () => {
     expect(removeLoginQuestion('Rajesh Kumar')).toBe(
-      'Remove Rajesh Kumar’s portal login? They’ll be signed out and can’t sign in. You can create a new login for them later.');
+      'Remove Rajesh Kumar’s portal login? They’ll be signed out and can’t sign in, and lose any role they have. You can create a new login for them later.');
   });
 
   it('says so when the account could only be blocked, not deleted', () => {
@@ -103,5 +103,26 @@ describe('removing a login', () => {
     expect(removedMessage('Access removed', { removed: true, signed_out_everywhere: false, deleted: false })).toBe('Access removed');
     expect(removedMessage('Login removed', { removed: true, signed_out_everywhere: true, deleted: false })).toBe(
       'Login removed. The same login can’t be created again.');
+  });
+});
+
+describe('linking a login to an employee', () => {
+  it('is for manager, supervisor and front desk logins without an employee', () => {
+    expect(canLinkLogin({ ...office, roles: ['manager'] })).toBe(true);
+    expect(canLinkLogin(office)).toBe(true);
+    expect(canLinkLogin(staff)).toBe(false);
+    expect(canLinkLogin({ ...office, roles: ['owner'] })).toBe(false);
+    expect(canLinkLogin({ ...office, roles: ['payroll', 'manager'] })).toBe(false);
+    expect(canLinkLogin({ ...office, roles: ['device'] })).toBe(false);
+  });
+});
+
+describe('undoing a link', () => {
+  const linked: TeamLogin = { ...staff, login: 'kitchena-manager', roles: ['manager'] };
+  it('is for linked logins that weren’t made for the employee', () => {
+    expect(canUnlinkLogin(linked, 'kitchena')).toBe(true);
+    expect(canUnlinkLogin({ ...linked, login: 'kitchena-e0007' }, 'kitchena')).toBe(false);
+    expect(canUnlinkLogin({ ...linked, roles: [] }, 'kitchena')).toBe(false);
+    expect(canUnlinkLogin(office, 'kitchena')).toBe(false);
   });
 });

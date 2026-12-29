@@ -24,6 +24,9 @@ export default function Home() {
       {roles.length > 0 && (
         <p>Your access in {org.name}: {roles.map(r => ROLE_LABELS[r]).join(', ')}.</p>
       )}
+      {!employee && roles.includes('manager') && (
+        <p className="text-sm text-muted">Your own salary, chit amount and attendance show here once the owner links your login to your employee record, in Settings under Team.</p>
+      )}
       {(canSeeAttendance(roles) || roles.includes('front_desk')) && (
         <p className="flex flex-wrap gap-x-4 gap-y-1">
           {canSeeAttendance(roles) && <Link to="/attendance" className="font-medium text-teal-ink hover:underline">Attendance</Link>}
@@ -34,7 +37,7 @@ export default function Home() {
       )}
       {employee && (
         <p>Employee number {employee.employee_no} · {outletName(outlets, employee.outlet_id)}.{' '}
-          <Link to="/my/attendance" className="font-medium text-teal-ink hover:underline">Attendance and leave</Link></p>
+          <Link to="/my/attendance" className="font-medium text-teal-ink hover:underline">Attendance, overtime and leave</Link></p>
       )}
     </div>
   );

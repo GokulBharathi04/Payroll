@@ -105,13 +105,15 @@ test('what waits for each person', () => {
   const requests = {
     leaves: [{ id: 'a', employee_id: 'arun' }, { id: 'b', employee_id: 'bala' }, { id: 'c', employee_id: 'chitra' }],
     waiting: [{ id: 'a', waits_for: 'outlet', can_review: true }, { id: 'b', waits_for: 'payroll', can_review: false }, { id: 'c', waits_for: 'outlet', can_review: false }] as LeaveWaiting[],
-    ots: [{ employee_id: 'arun' }, { employee_id: 'bala' }],
+    ots: [{ id: 'x', employee_id: 'arun' }, { id: 'y', employee_id: 'bala' }, { id: 'z', employee_id: 'chitra' }],
+    otWaiting: [{ id: 'x', waits_for: 'payroll', can_review: false }, { id: 'y', waits_for: 'payroll', can_review: false }, { id: 'z', waits_for: 'outlet', can_review: true }] as LeaveWaiting[],
     marks: [{ employee_id: 'arun' }],
   };
-  expect(waitingForMe(['manager'], null, requests)).toEqual({ leave: 1, ot: 0, marks: 0 });
-  expect(waitingForMe(['supervisor'], null, requests)).toEqual({ leave: 1, ot: 0, marks: 1 });
-  expect(waitingForMe(['supervisor'], 'arun', requests)).toEqual({ leave: 1, ot: 0, marks: 0 });
-  expect(waitingForMe(['payroll'], 'bala', requests)).toEqual({ leave: 1, ot: 1, marks: 1 });   // both steps are theirs for a, b is their own
+  expect(waitingForMe(['manager'], null, requests)).toEqual({ leave: 1, ot: 1, marks: 0 });
+  expect(waitingForMe(['supervisor'], null, requests)).toEqual({ leave: 1, ot: 1, marks: 1 });
+  expect(waitingForMe(['supervisor'], 'arun', requests)).toEqual({ leave: 1, ot: 1, marks: 0 });
+  expect(waitingForMe(['payroll'], 'bala', requests)).toEqual({ leave: 1, ot: 2, marks: 1 });   // both steps are theirs for a and z, b and y are their own
+  expect(waitingForMe(['payroll'], null, { ...requests, otWaiting: requests.otWaiting.map(w => ({ ...w, can_review: false })) }).ot).toBe(2);   // z waits for its outlet
   expect(waitingForMe(['front_desk'], null, requests)).toEqual({ leave: 0, ot: 0, marks: 0 });
 });
 test('the note about waiting requests', () => {
